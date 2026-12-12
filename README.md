@@ -2,7 +2,7 @@
 
 A crew roster app for airline pilots and cabin crew. It's a training project inspired by roster apps like Avio Crew. Everything except the weather is demo data.
 
-**▶ Live web app:** https://chinouneredouane.github.io/redcrew/
+**▶ Live web app:** https://chinouneredouane.github.io/redcrew/ (redirects to /web/)
 
 ## Install on your phone
 
