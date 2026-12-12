@@ -1,0 +1,17 @@
+{
+  "name": "RedCrew",
+  "short_name": "RedCrew",
+  "description": "Roster, weather and briefings for airline crew (training project).",
+  "id": "./",
+  "start_url": "./#/roster",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#2a0508",
+  "theme_color": "#d7262e",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

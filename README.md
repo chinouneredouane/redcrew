@@ -1,1 +1,56 @@
-# redcrew
+# RedCrew ✈️
+
+A crew roster app for airline pilots and cabin crew. It's a training project inspired by roster apps like Avio Crew. Everything except the weather is demo data.
+
+**▶ Live web app:** https://chinouneredouane.github.io/redcrew/
+
+## Install on your phone
+
+| iPhone (Safari) | Android (Chrome) |
+|---|---|
+| Open the link above, then tap **Share**, then **Add to Home Screen** | Open the link above, then **⋮**, then **Install app** |
+
+Once installed, it opens full screen like a native app and works offline.
+
+## What's inside
+
+```
+web/   Installable web app (HTML/CSS/JS, no build step) → deployed to GitHub Pages
+ios/   Native SwiftUI version (Xcode, iOS 17+). See ios/README.md
+```
+
+### Features (both versions)
+- Mock airline sign-in
+- Monthly roster with a "next duty" card, month stats and a UTC/local time toggle. It works offline.
+- Trip (pairing) details: sectors, hotels, crew list, check-in, and colleagues' schedules
+- Roster change detection with before/after history and alerts. A **"Simulate crew control change"** button lets you test it.
+- Live METAR/TAF from aviationweather.gov with VFR/MVFR/IFR/LIFR tags. Sample data is shown when the API can't be reached.
+- Pre-flight briefings (weather + NOTAMs) with text-to-speech, NOTAM filters and an archive
+- Simulated live flight tracking on a map along the great-circle route
+- Calendar export (`.ics` on web, EventKit on iOS)
+- Pro subscription screen (design only, no real purchases)
+
+## Run the web app locally
+
+```bash
+cd web
+python3 -m http.server 8000
+# open http://localhost:8000
+```
+
+## Web app structure
+
+| File | Role |
+|---|---|
+| `web/js/data.js` | Airports, deterministic roster generator, simulated changes, diffing |
+| `web/js/weather.js` | METAR decoder, flight category, live weather fetch, briefing builder |
+| `web/js/store.js` | State saved in `localStorage`, refresh, notifications, `.ics` export |
+| `web/js/app.js` | Hash router and all screens |
+| `web/sw.js` | Service worker that caches the app and map tiles for offline use |
+| `web/manifest.webmanifest` | Lets the app be installed on the home screen |
+
+## Notes
+- The aviationweather.gov API may block requests from the browser. If it does, the app shows sample weather and says so.
+- On iPhone, notifications only work once the app is installed on the home screen (iOS 16.4 or later).
+
+> Training project, not for operational use.
