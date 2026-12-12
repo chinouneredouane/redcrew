@@ -84,8 +84,15 @@ export async function refresh({ notifyUser = true } = {}) {
 }
 
 /** Replace the roster with one imported from eCrew. Re-imports are diffed to detect changes. */
-export function importRoster(duties, label) {
+export function importRoster(newDuties, label) {
   const wasEcrew = state.source === 'ecrew' && state.snapshot;
+  // Merge: a new import replaces the days it covers and keeps earlier/later imported days (e.g. next period).
+  let duties = newDuties;
+  if (wasEcrew && newDuties.length) {
+    const lo = newDuties[0].day, hi = newDuties[newDuties.length - 1].day;
+    const kept = state.imported.duties.filter(d => d.day < lo || d.day > hi);
+    duties = [...kept, ...newDuties].sort((a, b) => a.day - b.day);
+  }
   const found = wasEcrew ? diff(state.snapshot.duties, duties) : [];
   if (wasEcrew && found.length) state.history = [state.snapshot, ...state.history].slice(0, 6);
   if (!wasEcrew) { state.history = []; state.changes = []; state.checked = []; state.archive = []; }

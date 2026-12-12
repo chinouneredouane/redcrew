@@ -300,3 +300,6 @@ body.onboarding #app { display: block; }
 .bm { max-height: 90px; overflow: auto; word-break: break-all; background: var(--bg); padding: 8px; border-radius: 10px; margin-bottom: 8px; }
 .warn-card { border: 1.5px solid #f59e0b; }
 .warn-card p { margin: 6px 0; }
+.card.best { border: 1.5px solid var(--accent); }
+.card.best p { margin: 6px 0 10px; }
+.card.best details { margin-top: 10px; }

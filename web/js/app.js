@@ -5,7 +5,7 @@ import {
 } from './data.js';
 import { getWeather, tafLines, CATEGORY_COLORS, makeBriefing, spokenText, NOTAM_CATEGORIES, savedStations } from './weather.js';
 import * as S from './store.js';
-import { parseRosterText, parseFile, BOOKMARKLET } from './importer.js';
+import { parseAny, parseFile, BOOKMARKLET } from './importer.js';
 
 const { state, ui } = S;
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -63,11 +63,11 @@ function legCard(leg, href) {
 function dutyRow(d, link = true) {
   const k = KINDS[d.kind];
   const today = d.id === S.todayKey();
-  const meta = k.working ? `<div class="meta">${t(d.start)} – ${t(d.end)}${d.pairing ? ` · ${d.pairing} ${d.pairingDay}/${d.pairingLength}` : ''}${d.layover ? ` · 🛏 ${iata(d.layover)}` : ''}</div>` : '';
+  const meta = k.working ? `<div class="meta">${d.end - d.start >= 23.9 * 3600000 ? 'All day' : `${t(d.start)} – ${t(d.end)}`}${d.pairing ? ` · ${d.pairing} ${d.pairingDay}/${d.pairingLength}` : ''}${d.layover ? ` · 🛏 ${iata(d.layover)}` : ''}</div>` : '';
   return `<${link ? `a href="#/duty/${d.id}"` : 'div'} class="duty ${k.working ? '' : 'rest'} ${today ? 'today' : ''}" id="d-${d.id}">
     <div class="date"><small>${weekday(d.day)}</small><b>${new Date(d.day).getUTCDate()}</b></div>
     <div class="bar" style="background:${k.color}"></div>
-    <div class="info"><div class="title"><span style="color:${k.color}">${k.icon}</span> ${esc(d.kind === 'flight' ? dutyRoute(d) : k.title)}</div>${meta}</div>
+    <div class="info"><div class="title"><span style="color:${k.color}">${k.icon}</span> ${esc(d.kind === 'flight' ? dutyRoute(d) : (d.label || k.title))}</div>${meta}</div>
     <div class="right">${d.kind === 'flight' ? `<small class="muted">${duration(blockTime(d))}</small>` : ''}${S.isChecked(d.id) ? '<span class="ok">✔︎</span>' : ''}</div>
   </${link ? 'a' : 'div'}>`;
 }
@@ -131,7 +131,7 @@ function viewRoster() {
     nextHtml = `<a href="#/duty/${next.id}">${hero(`
       <div class="hero-top"><span>${KINDS[next.kind].icon} NEXT DUTY</span><span>Report ${relative(next.start)}</span></div>
       ${f ? `<div class="leg-mid">${code(f.from, t(f.dep))}<div class="leg-line"><i class="plane-ico">${ICON.plane}</i><small>${next.legs.length === 1 ? f.flightNumber : next.legs.length + ' sectors'}</small></div>${code(l.to, t(l.arr), true)}</div>`
-        : `<h2>${KINDS[next.kind].title}</h2>`}
+        : `<h2>${esc(next.label || KINDS[next.kind].title)}</h2>`}
       <div class="hero-bot"><span>${longDay(next.day)}</span><span>Report ${t(next.start)}</span></div>`)}</a>`;
   }
 
@@ -165,7 +165,7 @@ function viewDuty(id) {
     return {
       tab: 'roster', title: k.title, back: '#/roster',
       html: `<div class="group">
-        <div class="row"><span style="color:${k.color}">${k.icon} ${k.title}</span></div>
+        <div class="row"><span style="color:${k.color}">${k.icon} ${esc(d.label || k.title)}</span></div>
         ${row('Date', longDay(d.day))}
         ${k.working ? row('Start', t(d.start)) + row('End', t(d.end)) + row('Duration', duration(d.end - d.start)) : ''}
       </div>
@@ -193,7 +193,7 @@ function viewDuty(id) {
         ${day.legs.map((l, i) => legCard(l, `#/leg/${day.id}/${i}`)).join('')}
         ${day.hotel ? `<p class="hotel">🛏 ${esc(day.hotel)}</p>` : ''}`).join('')}
       ${d.crew.length ? sectionTitle('Crew') : ''}
-      ${d.crew.length ? '' : '<p class="foot">Imported from eCrew · crew list not included.</p>'}
+      ${d.crew.length ? '' : `<p class="foot">Imported from eCrew${d.estimatedTimes ? ' · report/debrief exact, sector times estimated (see Duty details in eCrew)' : ''} · crew list not included.</p>`}
       <div class="group">${d.crew.map(c => `
         <a class="row crew" href="#/crew/${c.id}/${c.role}/${encodeURIComponent(c.name)}">
           <span class="avatar ${c.role === 'CPT' || c.role === 'FO' ? '' : 'cabin'}">${esc(c.name.split(' ').map(w => w[0]).join(''))}</span>
@@ -546,6 +546,17 @@ function viewImport() {
     html: `${hero(`<div class="hero-top"><span>📥 YOUR REAL ROSTER</span></div>
         <h2 class="summary">Bring your eCrew schedule into RedCrew</h2>
         <p class="hero-p">Your roster is read on this phone only. RedCrew never sees your eCrew password and nothing is uploaded.</p>`)}
+      <div class="card best">
+        <b>⚡️ Fastest: the RedCrew button</b>
+        <p class="small">Add it once, then each time: open <b>eCrew → Crew Schedule → My Schedule</b>, tap the <b>RedCrew</b> bookmark, come back here and tap <b>Paste</b>. You get exact UTC report/debrief times, routes, layover hotels and duty codes (RLH, SBY, EOS, AVLB…).</p>
+        <button class="btn small" data-act="copy-bm">1 · Copy button code</button>
+        <details><summary class="small">2 · How to add it as a bookmark</summary>
+          <p class="small"><b>Computer (Chrome):</b> press Ctrl+Shift+B to show bookmarks → right-click the bar → <b>Add page…</b> → name <b>RedCrew</b>, paste the code as URL.</p>
+          <p class="small"><b>iPhone (Safari):</b> bookmark any page → open Bookmarks → <b>Edit</b> → tap it → name <b>RedCrew</b>, replace the address with the code. On the eCrew page: tap the address bar, type <b>RedCrew</b>, tap the bookmark.</p>
+          <code class="raw bm">${esc(BOOKMARKLET)}</code>
+        </details>
+      </div>
+      <h3 class="sec">Or copy the page by hand</h3>
       <div class="steps">
         <div class="card step"><i>1</i><div class="grow"><b>Log in to eCrew</b><small class="muted">Use your own staff number and password on the official site.</small>
           <a class="btn small" href="${S.ECREW_URL}" target="_blank" rel="noopener">Open eCrew ↗</a></div></div>
@@ -561,13 +572,7 @@ function viewImport() {
           <button class="btn block" data-act="read-import">Read roster</button>
         </div></div>
       </div>
-      <div id="imp-result">${r ? importPreview() : ''}</div>
-      <details class="card adv"><summary>⚡️ One-tap copy (advanced)</summary>
-        <p class="small">Save this as a bookmark. On the eCrew schedule page, tap the bookmark: it copies the whole schedule (including frames) for you to paste here.</p>
-        <code class="raw bm">${esc(BOOKMARKLET)}</code>
-        <button class="btn small" data-act="copy-bm">Copy bookmark code</button>
-        <p class="small muted">iPhone: bookmark any page in Safari → Edit bookmark → replace the address with this code.</p>
-      </details>`,
+      <div id="imp-result">${r ? importPreview() : ''}</div>`,
   };
 }
 
@@ -582,7 +587,7 @@ function importPreview() {
   const first = r.duties[0].day, last = r.duties[r.duties.length - 1].day;
   return `${sectionTitle('Preview')}
     <div class="card stats">${stat(r.duties.length, 'Days')}${stat(flights, 'Flight days')}${stat(r.legs, 'Sectors')}${stat(iata(r.base), 'Base')}</div>
-    <p class="foot">${fmt(first, { day: 'numeric', month: 'short' })} – ${fmt(last, { day: 'numeric', month: 'short', year: 'numeric' })} · from ${esc(label)}</p>
+    <p class="foot">${fmt(first, { day: 'numeric', month: 'short' })} – ${fmt(last, { day: 'numeric', month: 'short', year: 'numeric' })} · from ${esc(label)}${r.exact ? ' · ✓ exact eCrew data' : ''}</p>
     <div class="list">${r.duties.slice(0, 8).map(d => dutyRow(d, false)).join('')}</div>
     ${r.duties.length > 8 ? `<p class="foot center">+ ${r.duties.length - 8} more days</p>` : ''}
     ${r.unknownLines.length ? `<details class="card"><summary class="small">${r.unknownLines.length} line(s) skipped</summary><code class="raw">${r.unknownLines.map(esc).join('<br>')}</code></details>` : ''}
@@ -748,13 +753,13 @@ const ACTIONS = {
       const text = await navigator.clipboard.readText();
       if (!text.trim()) return toast('Clipboard is empty – copy the eCrew schedule first');
       $('#imptext').value = text;
-      runImport(() => parseRosterText(text, { utcOffset: importTz }), 'pasted text');
+      runImport(() => parseAny(text, { utcOffset: importTz }), text.includes('RCECREW1:') ? 'eCrew (RedCrew button)' : 'pasted text');
     } catch { toast('Tap and hold the box below → Paste'); $('#imptext')?.focus(); }
   },
   'read-import': () => {
     const text = $('#imptext')?.value || '';
     if (!text.trim()) return toast('Paste your eCrew schedule first');
-    runImport(() => parseRosterText(text, { utcOffset: importTz }), 'pasted text');
+    runImport(() => parseAny(text, { utcOffset: importTz }), text.includes('RCECREW1:') ? 'eCrew (RedCrew button)' : 'pasted text');
   },
   'use-import': () => {
     if (!pendingImport?.result.duties.length) return;

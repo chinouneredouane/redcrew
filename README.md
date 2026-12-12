@@ -9,6 +9,10 @@ A crew roster app for airline pilots and cabin crew. It's a training project ins
 RedCrew links to eCrew but never asks for or stores your eCrew password.
 
 ### Use your real roster (Import from eCrew)
+
+**Fastest: the RedCrew button.** In RedCrew, go to **Import → Copy button code**, then save it as a browser bookmark named "RedCrew". Each time you want to update: open **eCrew → Crew Schedule → My Schedule**, tap the RedCrew bookmark, go back to RedCrew and tap **Paste**. It reads eCrew's own schedule data, so report and debrief times (UTC), routes, layover hotels and duty codes (RLH, SBY, EOS, AVLB…) are exact. Sector times are estimated, because eCrew only shows them under Duty details.
+
+**Or by hand:**
 1. In RedCrew, go to **Settings → Import from eCrew**, then tap **Open eCrew** and log in on the official site.
 2. Open your **Crew Schedule**. Either tap and hold → **Select All** → **Copy**, or **Share → Print → Save to Files** to get a PDF.
 3. Back in RedCrew, tap **Paste** or **Choose file** (PDF, .html, .txt or .ics), check the preview, then tap **Use this roster**.

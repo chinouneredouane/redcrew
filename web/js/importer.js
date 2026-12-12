@@ -5,7 +5,7 @@
 // a saved web page (.html), plain text, or a calendar file (.ics).
 // The parser is tolerant: it looks for dates, flight numbers, airport codes,
 // times and duty codes (English + French), line by line.
-import { toICAO, isKnownIATA, dayKey, DAY } from './data.js';
+import { toICAO, isKnownIATA, dayKey, DAY, distanceKm } from './data.js';
 
 const MONTHS = {
   jan: 0, janv: 0, janvier: 0, january: 0, feb: 1, fev: 1, fevr: 1, fevrier: 1, february: 1,
@@ -276,8 +276,139 @@ export async function parseFile(file, opts) {
     doc.querySelectorAll('td,th').forEach(td => td.insertAdjacentText('afterend', ' '));
     text = doc.body.textContent;
   }
-  return parseRosterText(text, opts);
+  return parseAny(text, opts);
 }
 
-/** One-tap bookmarklet: run on the eCrew schedule page, copies the roster text for RedCrew. */
-export const BOOKMARKLET = `javascript:(()=>{const g=w=>{let t='';try{const d=w.document;d.querySelectorAll('tr').forEach(r=>r.setAttribute('data-rc','1'));t+=d.body.innerText+'\\n';for(const f of w.frames)t+=g(f)}catch(e){}return t};const t=g(window);const done=()=>alert('RedCrew: roster copied ('+t.length+' characters). Open RedCrew > Import > Paste.');if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done,()=>{prompt('Copy this text, then paste it in RedCrew:',t)})}else{prompt('Copy this text, then paste it in RedCrew:',t)}})()`;
+/** Older text-only bookmarklet (kept for other eCrew setups). */
+export const BOOKMARKLET_TEXT = `javascript:(()=>{const g=w=>{let t='';try{const d=w.document;d.querySelectorAll('tr').forEach(r=>r.setAttribute('data-rc','1'));t+=d.body.innerText+'\\n';for(let i=0;i<w.frames.length;i++)t+=g(w.frames[i])}catch(e){}return t};const t=g(window);const done=()=>alert('RedCrew: roster copied ('+t.length+' characters). Open RedCrew > Import > Paste.');if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done,()=>{prompt('Copy this text, then paste it in RedCrew:',t)})}else{prompt('Copy this text, then paste it in RedCrew:',t)}})()`;
+
+
+// ---------- AIMS eCrew structured data (exact) ----------
+// The eCrew "My Schedule" page keeps the roster in a DayPilot scheduler (window.dp.events.list).
+// The RedCrew button reads that list and copies it as "RCECREW1:{json}".
+export const ECREW_PREFIX = 'RCECREW1:';
+
+export const BOOKMARKLET = `javascript:(()=>{const find=w=>{try{if(w.dp&&w.dp.events&&w.dp.events.list)return w.dp.events.list;for(let i=0;i<w.frames.length;i++){const r=find(w.frames[i]);if(r)return r}}catch(e){}return null};const L=find(window);if(!L){alert('RedCrew: open Crew Schedule > My Schedule first, then tap this button again.');return}const ev=L.map(e=>({t:e.type,s:e.start,e:e.end,x:e.text,l:(e.location||'').trim(),r:e.report||'',d:e.debrief||'',h:e.IsDeadhead?1:0}));const out='${ECREW_PREFIX}'+JSON.stringify({v:1,at:Date.now(),ev});let done=0;const ok=()=>{if(done)return;done=1;alert('RedCrew: '+ev.length+' duties copied. Open RedCrew > Import > Paste.')};const fb=()=>{if(done)return;done=1;prompt('Copy this (Select All > Copy), then paste it in RedCrew:',out)};if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(out).then(ok,fb);setTimeout(fb,2000)}else{fb()}})()`;
+
+const CODE_KIND = {
+  RLH: 'off', OFF: 'off', '/': 'off', DO: 'off', RDO: 'off', REPOS: 'off',
+  SBY: 'standby', EOS: 'standby', HSBY: 'standby',
+  AVLB: 'reserve', RES: 'reserve', ASBY: 'reserve',
+  CA: 'leave', AL: 'leave', CONGE: 'leave', MAL: 'leave',
+  SIM: 'training', TRG: 'training', GRD: 'training', CRM: 'training', MED: 'training', LPC: 'training', OPC: 'training',
+};
+const TYPE_KIND = { Off: 'off', Standby: 'standby', Vacation: 'leave', Leave: 'leave', Training: 'training', Ground: 'training', Simulator: 'training' };
+
+const utc = s => { const m = String(s).match(/(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) : NaN; };
+const startOfDay = ms => { const d = new Date(ms); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); };
+
+/** Converts eCrew DayPilot events into RedCrew duties (times are UTC as shown in eCrew "Times in UTC"). */
+export function parseECrewEvents(events) {
+  const days = new Map();
+  const dayOf = ms => {
+    const k = dayKey(ms);
+    if (!days.has(k)) days.set(k, { day: startOfDay(ms), flights: [], other: [], hotels: [] });
+    return days.get(k);
+  };
+  for (const e of events) {
+    const s = utc(e.s), en = utc(e.e);
+    if (Number.isNaN(s)) continue;
+    const [first = '', second = ''] = String(e.x || '').split(/\r?\n/).map(t => t.trim());
+    const routeLike = /^[A-Z]{3,4}\s*-/.test(second);
+    if ((e.t === 'Flight' || e.t === 'Default') && routeLike) {
+      dayOf(s).flights.push({ s, e: en, flight: first, route: second, deadhead: !!e.h });
+    } else if (e.t === 'Hotel') {
+      const name = first.replace(/^Rest\s*/i, '').replace(/\(\d{1,2}:\d{2}\)\s*$/, '').trim();
+      dayOf(s).hotels.push({ s, e: en, at: e.l, name });
+    } else {
+      const code = first.split(/\s+/)[0].toUpperCase();
+      const kind = CODE_KIND[code] ?? TYPE_KIND[e.t] ?? 'standby';
+      dayOf(s).other.push({ s, e: en, kind, code: first.trim(), desc: second.trim() });
+    }
+  }
+
+  const sorted = [...days.values()].sort((a, b) => a.day - b.day);
+  const counts = {};
+  for (const d of sorted) for (const f of d.flights) { const a = stops(f.route)[0]; if (a) counts[a] = (counts[a] || 0) + 1; }
+  const base = toICAO(Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'ALG');
+
+  const duties = [];
+  let pairing = null, legsTotal = 0;
+  for (const d of sorted) {
+    const id = dayKey(d.day);
+    if (d.flights.length) {
+      d.flights.sort((a, b) => a.s - b.s);
+      const legs = d.flights.flatMap(f => estimateLegs(f));
+      legsTotal += legs.length;
+      const last = legs[legs.length - 1];
+      if (!pairing || legs[0].from === base) pairing = { code: `T${id.slice(5).replace('-', '')}` };
+      const hotel = d.hotels[d.hotels.length - 1];
+      const layover = last.to !== base ? last.to : null;
+      duties.push({
+        id, kind: 'flight', day: d.day, start: d.flights[0].s, end: d.flights[d.flights.length - 1].e,
+        pairing: pairing.code, legs, crew: [], layover,
+        hotel: layover && hotel?.name ? hotel.name : layover ? 'Rest' : null,
+        label: d.flights.map(f => f.flight).filter((v, i, a) => a.indexOf(v) === i).join(' / '),
+        imported: true, estimatedTimes: true,
+      });
+      if (!layover) pairing = null;
+    } else if (d.other.length) {
+      pairing = null;
+      const o = d.other.sort((a, b) => a.s - b.s)[0];
+      const allDay = o.e - o.s >= 23.9 * 3600000;
+      duties.push({
+        id, kind: o.kind, day: d.day, start: allDay ? d.day : o.s, end: allDay ? d.day + DAY : o.e, legs: [], crew: [],
+        label: [o.code, o.desc].filter(Boolean).join(' · '), imported: true,
+      });
+    }
+  }
+  const byCode = {};
+  for (const d of duties) if (d.pairing) (byCode[d.pairing] ??= []).push(d);
+  for (const list of Object.values(byCode)) list.forEach((d, i) => { d.pairingDay = i + 1; d.pairingLength = list.length; });
+  return { duties, legs: legsTotal, base, unknownLines: [], exact: true };
+}
+
+function stops(route) {
+  const out = [];
+  for (const c of route.split('-').map(t => t.trim().toUpperCase()).filter(Boolean)) if (out[out.length - 1] !== c) out.push(c);
+  return out;
+}
+
+/**
+ * eCrew's schedule view gives duty start/end (report/debrief) and the route, not per-sector times.
+ * Sector times are estimated: report 60 min before first departure, debrief 30 min after last arrival,
+ * block time from distance (turboprop ≈ 550 km/h + 15 min), equal ground time between sectors.
+ */
+function estimateLegs(f) {
+  const codes = stops(f.route).map(toICAO);
+  if (codes.length < 2) return [];
+  const pairs = codes.slice(0, -1).map((a, i) => [a, codes[i + 1]]);
+  const blocks = pairs.map(([a, b]) => Math.max(35, Math.round(distanceKm(a, b) / 550 * 60 + 15)) * 60000);
+  const windowStart = f.s + 60 * 60000, windowEnd = Math.max(windowStart + 30 * 60000, f.e - 30 * 60000);
+  const totalBlock = blocks.reduce((a, b) => a + b, 0);
+  const span = windowEnd - windowStart;
+  const scale = totalBlock > span ? span / totalBlock : 1;
+  const ground = pairs.length > 1 ? Math.max(0, (span - totalBlock * scale) / (pairs.length - 1)) : 0;
+  let t = windowStart;
+  return pairs.map(([from, to], i) => {
+    const dep = t, arr = t + blocks[i] * scale;
+    t = arr + ground;
+    return { flightNumber: f.flight, from, to, dep: Math.round(dep / 60000) * 60000, arr: Math.round(arr / 60000) * 60000,
+      aircraft: '—', reg: '—', deadhead: f.deadhead, estimated: true };
+  });
+}
+
+/** Detects the RedCrew eCrew format (from the button) and parses it; otherwise falls back to text parsing. */
+export function parseAny(text, opts) {
+  const t = text.trim();
+  const i = t.indexOf(ECREW_PREFIX);
+  if (i >= 0) {
+    const data = JSON.parse(t.slice(i + ECREW_PREFIX.length));
+    return parseECrewEvents(data.ev || []);
+  }
+  if (t.startsWith('[') && t.includes('"start"')) {
+    const list = JSON.parse(t);
+    return parseECrewEvents(list.map(e => ({ t: e.type, s: e.start, e: e.end, x: e.text, l: e.location, r: e.report, d: e.debrief, h: e.IsDeadhead })));
+  }
+  return parseRosterText(text, opts);
+}
