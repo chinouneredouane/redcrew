@@ -196,7 +196,7 @@ a.card:active, a.duty:active, a.row:active, button.card:active { opacity: .7; }
 .notam code { font-size: 13px; }
 
 /* Changes */
-button.card.action { display: flex; justify-content: space-between; align-items: center; color: var(--accent); font-weight: 600; }
+.card.action { display: flex; justify-content: space-between; align-items: center; color: var(--accent); font-weight: 600; }
 button.card.action[disabled] { opacity: .6; }
 .row.change { flex-direction: column; align-items: stretch; gap: 4px; }
 .change-top { display: flex; align-items: center; gap: 8px; }
@@ -279,3 +279,24 @@ body.onboarding #app { display: block; }
 @media (min-width: 700px) {
   #view:not(.full) > * { max-width: 640px; margin-left: auto; margin-right: auto; }
 }
+
+/* Import from eCrew */
+.import-cta { display: flex; align-items: center; gap: 12px; border: 1.5px dashed var(--accent); }
+.import-cta > span:first-child { font-size: 26px; }
+.import-cta small { color: var(--accent); font-weight: 600; font-size: 13px; }
+.hero-p { margin: 0; font-size: 13.5px; opacity: .85; }
+.step { display: flex; gap: 12px; align-items: flex-start; }
+.step > i { flex: 0 0 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #fff; font: 700 14px/28px system-ui; text-align: center; font-style: normal; }
+.step .grow { gap: 4px; }
+.step small { font-size: 13px; line-height: 1.45; }
+.step .btn.small { align-self: flex-start; margin-top: 6px; }
+.imp-actions { display: flex; gap: 8px; margin: 6px 0 8px; }
+.btn.ghost { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
+#imptext { width: 100%; font: 13px/1.4 ui-monospace, Menlo, monospace; color: var(--text); background: var(--bg); border: 0; border-radius: 12px; padding: 10px 12px; resize: vertical; -webkit-user-select: text; user-select: text; }
+.row.tz { padding: 10px 0; border: 0; font-size: 14px; }
+.row.tz select { font: inherit; color: var(--accent); background: none; border: 0; text-align: right; max-width: 55%; }
+.adv summary, details summary { cursor: pointer; font-weight: 600; }
+.adv p { margin: 8px 0; }
+.bm { max-height: 90px; overflow: auto; word-break: break-all; background: var(--bg); padding: 8px; border-radius: 10px; margin-bottom: 8px; }
+.warn-card { border: 1.5px solid #f59e0b; }
+.warn-card p { margin: 6px 0; }

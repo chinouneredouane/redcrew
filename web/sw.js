@@ -1,8 +1,8 @@
 // RedCrew service worker: offline app shell + cached map tiles.
-const VERSION = 'redcrew-v3';
+const VERSION = 'redcrew-v4';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
-  './js/app.js', './js/data.js', './js/weather.js', './js/store.js',
+  './js/app.js', './js/data.js', './js/weather.js', './js/store.js', './js/importer.js',
   './vendor/leaflet/leaflet.js', './vendor/leaflet/leaflet.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];

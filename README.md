@@ -8,6 +8,15 @@ A crew roster app for airline pilots and cabin crew. It's a training project ins
 
 RedCrew links to eCrew but never asks for or stores your eCrew password.
 
+### Use your real roster (Import from eCrew)
+1. In RedCrew, go to **Settings → Import from eCrew**, then tap **Open eCrew** and log in on the official site.
+2. Open your **Crew Schedule**. Either tap and hold → **Select All** → **Copy**, or **Share → Print → Save to Files** to get a PDF.
+3. Back in RedCrew, tap **Paste** or **Choose file** (PDF, .html, .txt or .ics), check the preview, then tap **Use this roster**.
+
+The roster is read on your phone only and is never uploaded or committed to this repo. When the schedule changes, import it again and RedCrew lists every change.
+
+Parser: `web/js/importer.js`. It reads English and French layouts, dates such as `13Dec`, `13/12/2026`, `Sam. 13` and `2026-12-13`, flight lines (flight number + 2 airports + 2 times) and duty codes such as OFF, SBY, RES, SIM and AL/CONGE.
+
 ## Install on your phone
 
 | iPhone (Safari) | Android (Chrome) |

@@ -19,6 +19,8 @@ const defaults = () => ({
   checked: [],           // checked-in duty ids
   archive: [],           // saved briefings
   favorites: ['EGLL', 'KJFK'],
+  source: 'demo',        // 'demo' | 'ecrew'
+  imported: null,        // { at, label, duties } – roster imported from eCrew (stays on this device)
   queue: [],             // actions made offline, sent when back online: { type, id, at }
   lastSync: null,        // last complete "download everything" run
 });
@@ -60,8 +62,13 @@ export async function refresh({ notifyUser = true } = {}) {
   if (ui.loading) return [];
   ui.loading = true; ui.error = null; save();
   try {
-    if (!navigator.onLine) throw new Error('offline');
-    const fresh = await fetchRoster(state.settings.staffID, state.revision);
+    let fresh;
+    if (state.source === 'ecrew' && state.imported) {
+      fresh = structuredClone(state.imported.duties); // imported roster: no network needed
+    } else {
+      if (!navigator.onLine) throw new Error('offline');
+      fresh = await fetchRoster(state.settings.staffID, state.revision);
+    }
     const found = state.snapshot ? diff(state.snapshot.duties, fresh) : [];
     if (state.snapshot && found.length) state.history = [state.snapshot, ...state.history].slice(0, 6);
     state.snapshot = { fetchedAt: Date.now(), duties: fresh };
@@ -74,6 +81,27 @@ export async function refresh({ notifyUser = true } = {}) {
   } finally {
     ui.loading = false; save();
   }
+}
+
+/** Replace the roster with one imported from eCrew. Re-imports are diffed to detect changes. */
+export function importRoster(duties, label) {
+  const wasEcrew = state.source === 'ecrew' && state.snapshot;
+  const found = wasEcrew ? diff(state.snapshot.duties, duties) : [];
+  if (wasEcrew && found.length) state.history = [state.snapshot, ...state.history].slice(0, 6);
+  if (!wasEcrew) { state.history = []; state.changes = []; state.checked = []; state.archive = []; }
+  state.source = 'ecrew';
+  state.imported = { at: Date.now(), label, duties };
+  state.snapshot = { fetchedAt: Date.now(), duties: structuredClone(duties) };
+  state.changes = [...found, ...state.changes].slice(0, 200);
+  if (found.length && state.settings.notifications) notify(found);
+  save();
+  return found;
+}
+
+export async function useDemoRoster() {
+  Object.assign(state, { source: 'demo', imported: null, snapshot: null, history: [], changes: [], checked: [], archive: [] });
+  save();
+  return refresh({ notifyUser: false });
 }
 
 export async function simulateChange() {
@@ -108,7 +136,7 @@ export async function syncAll({ quiet = false } = {}) {
     step('Sending queued actions…');
     result.sent = await flushQueue();
 
-    step('Downloading roster…');
+    step(state.source === 'ecrew' ? 'Updating roster…' : 'Downloading roster…');
     ui.loading = false;
     result.changes = (await refresh()).length;
 
@@ -147,7 +175,7 @@ window.addEventListener('offline', () => {
 });
 
 export function resetData() {
-  Object.assign(state, { snapshot: null, history: [], changes: [], revision: 0, checked: [], archive: [], queue: [], lastSync: null });
+  Object.assign(state, { snapshot: null, history: [], changes: [], revision: 0, checked: [], archive: [], queue: [], lastSync: null, source: 'demo', imported: null });
   save();
 }
 
