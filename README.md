@@ -33,6 +33,7 @@ ios/   Native SwiftUI version (Xcode, iOS 17+). See ios/README.md
 - Simulated live flight tracking on a map along the great-circle route
 - Calendar export (`.ics` on web, EventKit on iOS)
 - Pro subscription screen (design only, no real purchases)
+- **Offline mode (web):** the last roster, weather and briefings stay saved on the phone, and check-ins made offline wait in a queue. When the connection returns, RedCrew sends the queue, then downloads the roster, weather, briefings for the next 3 days and any app update.
 
 ## Run the web app locally
 

@@ -77,8 +77,15 @@ export function tafLines(raw) {
 
 // ---------- Fetching ----------
 const API = 'https://aviationweather.gov/api/data';
-const cache = new Map(); // icao -> { station, at }
 const TTL = 10 * 60 * 1000;
+const WX_KEY = 'redcrew.wx';
+// icao -> { station, at }. Saved to localStorage so real reports survive offline relaunches.
+const cache = new Map((() => { try { return Object.entries(JSON.parse(localStorage.getItem(WX_KEY)) || {}); } catch { return []; } })());
+function persist() {
+  const real = [...cache].filter(([, v]) => !v.station.sample);
+  try { localStorage.setItem(WX_KEY, JSON.stringify(Object.fromEntries(real))); } catch { /* quota */ }
+}
+export const savedStations = () => [...cache.values()].filter(v => !v.station.sample).length;
 
 function sample(icao) {
   const s = [
@@ -108,8 +115,8 @@ async function getJSON(url) {
 
 export async function getWeather(icaos, force = false) {
   const ids = [...new Set(icaos.map(i => i.toUpperCase()))].sort();
-  const stale = ids.filter(id => force || !cache.has(id) || Date.now() - cache.get(id).at > TTL);
-  if (stale.length) {
+  const stale = ids.filter(id => force || !cache.has(id) || cache.get(id).station.sample || Date.now() - cache.get(id).at > TTL);
+  if (stale.length && navigator.onLine) {
     try {
       const q = `ids=${stale.join(',')}&format=json`;
       const [metars, tafs] = await Promise.all([getJSON(`${API}/metar?${q}`), getJSON(`${API}/taf?${q}`)]);
@@ -125,12 +132,15 @@ export async function getWeather(icaos, force = false) {
           },
         });
       }
-    } catch {
-      // Offline or blocked by CORS → sample data so the UI still works.
-      for (const id of stale) if (!cache.has(id)) cache.set(id, { at: 0, station: sample(id) });
-    }
+      persist();
+    } catch { /* offline or blocked by CORS – fall through to saved data */ }
   }
-  return ids.map(id => cache.get(id)?.station).filter(Boolean);
+  // Nothing saved for a station → sample data so the UI still works.
+  for (const id of ids) if (!cache.has(id)) cache.set(id, { at: 0, station: sample(id) });
+  return ids.map(id => {
+    const { station, at } = cache.get(id);
+    return { ...station, savedAt: station.sample ? null : at, stale: !station.sample && Date.now() - at > TTL };
+  });
 }
 
 // ---------- Briefings ----------

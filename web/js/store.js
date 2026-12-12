@@ -1,5 +1,6 @@
 // RedCrew – app state persisted in localStorage (works offline).
 import { fetchRoster, diff, startOfDayUTC, hhmm, KINDS, legRoute, dutyRoute, BASE } from './data.js';
+import { getWeather, makeBriefing } from './weather.js';
 
 const KEY = 'redcrew.v1';
 export const AIRLINES = ['Domestic Airlines'];
@@ -9,7 +10,7 @@ export const ECREW_URL = 'https://nwecrew.tassiliairlines.com/eCrew/Login?=%2FeC
 const defaults = () => ({
   settings: {
     onboarded: false, staffID: '48213', crewName: '', airline: 'Domestic Airlines',
-    utc: false, notifications: true, pro: false, hiddenNotams: [],
+    utc: false, notifications: true, pro: false, hiddenNotams: [], autoSync: true,
   },
   snapshot: null,        // { fetchedAt, duties }
   history: [],           // previous snapshots (newest first)
@@ -18,19 +19,22 @@ const defaults = () => ({
   checked: [],           // checked-in duty ids
   archive: [],           // saved briefings
   favorites: ['EGLL', 'KJFK'],
+  queue: [],             // actions made offline, sent when back online: { type, id, at }
+  lastSync: null,        // last complete "download everything" run
 });
 
 
 function load() {
   try {
-    const saved = { ...defaults(), ...JSON.parse(localStorage.getItem(KEY)) };
+    const stored = JSON.parse(localStorage.getItem(KEY)) || {};
+    const saved = { ...defaults(), ...stored, settings: { ...defaults().settings, ...stored.settings } };
     if (!AIRLINES.includes(saved.settings.airline)) saved.settings.airline = AIRLINES[0];
     return saved;
   } catch { return defaults(); }
 }
 
 export const state = load();
-export const ui = { loading: false, error: null };
+export const ui = { loading: false, error: null, online: navigator.onLine, syncing: null /* step text */ };
 const listeners = new Set();
 export const subscribe = fn => listeners.add(fn);
 
@@ -56,6 +60,7 @@ export async function refresh({ notifyUser = true } = {}) {
   if (ui.loading) return [];
   ui.loading = true; ui.error = null; save();
   try {
+    if (!navigator.onLine) throw new Error('offline');
     const fresh = await fetchRoster(state.settings.staffID, state.revision);
     const found = state.snapshot ? diff(state.snapshot.duties, fresh) : [];
     if (state.snapshot && found.length) state.history = [state.snapshot, ...state.history].slice(0, 6);
@@ -64,7 +69,7 @@ export async function refresh({ notifyUser = true } = {}) {
     if (notifyUser && found.length && state.settings.notifications) notify(found);
     return found;
   } catch {
-    ui.error = 'Couldn’t update roster. Showing saved copy.';
+    ui.error = navigator.onLine ? 'Couldn’t update roster. Showing saved copy.' : 'Offline – showing saved roster.';
     return [];
   } finally {
     ui.loading = false; save();
@@ -76,13 +81,73 @@ export async function simulateChange() {
   return refresh();
 }
 
+/** Check-in works offline: it's recorded locally and queued until the connection returns. */
 export function checkIn(id) {
   if (!state.checked.includes(id)) state.checked.push(id);
+  if (!navigator.onLine) state.queue.push({ type: 'checkin', id, at: Date.now() });
   save();
+  return navigator.onLine ? 'sent' : 'queued';
+}
+export const isQueued = id => state.queue.some(q => q.type === 'checkin' && q.id === id);
+
+// ---------- Offline → online sync ----------
+async function flushQueue() {
+  if (!state.queue.length) return 0;
+  await new Promise(r => setTimeout(r, 400)); // pretend to send to Crew Control
+  const n = state.queue.length;
+  state.queue = [];
+  return n;
 }
 
+/** Downloads everything the app needs to work offline: roster, weather, briefings, app update. */
+export async function syncAll({ quiet = false } = {}) {
+  if (!navigator.onLine || ui.syncing) return null;
+  const step = text => { ui.syncing = text; save(); };
+  const result = { changes: 0, sent: 0, stations: 0, briefings: 0 };
+  try {
+    step('Sending queued actions…');
+    result.sent = await flushQueue();
+
+    step('Downloading roster…');
+    ui.loading = false;
+    result.changes = (await refresh()).length;
+
+    step('Downloading weather…');
+    const stations = airportsOfInterest().concat(state.favorites.filter(f => !airportsOfInterest().includes(f)));
+    result.stations = (await getWeather(stations, true)).filter(s => !s.sample).length;
+
+    step('Preparing briefings…');
+    for (const { leg } of upcomingLegs(3)) {
+      const b = await makeBriefing(leg, state.settings.hiddenNotams);
+      state.archive = [b, ...state.archive.filter(x => !(x.flightNumber === b.flightNumber && x.departure === b.departure))].slice(0, 30);
+      result.briefings++;
+    }
+
+    step('Checking for app updates…');
+    try { await (await navigator.serviceWorker?.getRegistration())?.update(); } catch { /* offline again */ }
+
+    state.lastSync = Date.now();
+    if (!quiet) {
+      const parts = [result.sent && `${result.sent} queued sent`, result.changes && `${result.changes} roster changes`, `${result.briefings} briefings`].filter(Boolean);
+      window.dispatchEvent(new CustomEvent('toast', { detail: `✓ Up to date · ${parts.join(' · ')}` }));
+    }
+    return result;
+  } finally {
+    ui.syncing = null; save();
+  }
+}
+
+window.addEventListener('online', () => {
+  ui.online = true; save();
+  if (state.settings.onboarded && state.settings.autoSync) syncAll();
+});
+window.addEventListener('offline', () => {
+  ui.online = false; save();
+  window.dispatchEvent(new CustomEvent('toast', { detail: '✈︎ Offline mode – using saved data' }));
+});
+
 export function resetData() {
-  Object.assign(state, { snapshot: null, history: [], changes: [], revision: 0, checked: [], archive: [] });
+  Object.assign(state, { snapshot: null, history: [], changes: [], revision: 0, checked: [], archive: [], queue: [], lastSync: null });
   save();
 }
 

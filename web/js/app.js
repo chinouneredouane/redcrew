@@ -3,7 +3,7 @@ import {
   KINDS, ROLES, iata, airport, hhmm, duration, dayKey, blockTime, dutyRoute, legRoute,
   startOfMonthUTC, addMonthsUTC, startOfDayUTC, distanceKm, generate, DAY,
 } from './data.js';
-import { getWeather, tafLines, CATEGORY_COLORS, makeBriefing, spokenText, NOTAM_CATEGORIES } from './weather.js';
+import { getWeather, tafLines, CATEGORY_COLORS, makeBriefing, spokenText, NOTAM_CATEGORIES, savedStations } from './weather.js';
 import * as S from './store.js';
 
 const { state, ui } = S;
@@ -76,7 +76,8 @@ function stationCard(st) {
   return `<a class="card station" href="#/station/${st.icao}">
     <div class="st-top"><b>${esc(st.icao)}</b><span class="muted">${esc(airport(st.icao)?.city ?? m?.name ?? '')}</span>${pill(cat, CATEGORY_COLORS[cat])}</div>
     ${m ? `<div class="wx"><span>💨 ${esc(d.windText)}</span><span>👁 ${esc(d.visText)}</span><span>☁︎ ${esc(d.ceilText)}</span>${d.tempC != null ? `<span>🌡 ${d.tempC}°</span>` : ''}</div>
-      <code class="raw clamp">${esc(m.raw)}</code>` : '<span class="muted small">No METAR available</span>'}
+      <code class="raw clamp">${esc(m.raw)}</code>
+      ${st.stale ? `<small class="saved">💾 Saved ${relative(st.savedAt)}</small>` : ''}` : '<span class="muted small">No METAR available</span>'}
   </a>`;
 }
 
@@ -134,6 +135,7 @@ function viewRoster() {
   }
 
   const status = ui.loading ? '<span class="spinner"></span> Updating…'
+    : !ui.online && state.snapshot ? `✈︎ Offline · saved ${relative(state.snapshot.fetchedAt)}${state.queue.length ? ` · ${state.queue.length} queued` : ''}`
     : ui.error ? `⚠︎ ${esc(ui.error)}`
     : state.snapshot ? `✓ Updated ${relative(state.snapshot.fetchedAt)} · available offline` : '';
 
@@ -181,8 +183,8 @@ function viewDuty(id) {
         <div class="stats on-hero">${stat(days.length, days.length === 1 ? 'Day' : 'Days')}${stat(legs.length, 'Sectors')}
         ${stat(duration(days.reduce((s, x) => s + blockTime(x), 0)), 'Block')}${stat(duration(days[days.length - 1].end - days[0].start), 'Away')}</div>`)}
       ${upcoming ? `<div class="card checkin">
-        <div><b>${checked ? 'Checked in' : `Report ${t(d.start)}`}</b><p class="muted small">${checked ? 'Have a great flight.' : 'Confirm you are fit for duty and reporting as rostered.'}</p></div>
-        ${checked ? '<span class="big-ok">✔︎</span>' : `<button class="btn" data-act="checkin" data-arg="${d.id}">Check in</button>`}
+        <div><b>${checked ? (S.isQueued(d.id) ? 'Check-in queued' : 'Checked in') : `Report ${t(d.start)}`}</b><p class="muted small">${checked ? (S.isQueued(d.id) ? 'Will be sent automatically when you’re back online.' : 'Have a great flight.') : 'Confirm you are fit for duty and reporting as rostered.'}</p></div>
+        ${checked ? `<span class="big-ok">${S.isQueued(d.id) ? '⏳' : '✔︎'}</span>` : `<button class="btn" data-act="checkin" data-arg="${d.id}">Check in</button>`}
       </div>` : ''}
       ${days.map(day => `
         <h3 class="sec ${day.id === d.id ? 'accent' : ''}">Day ${day.pairingDay} · ${longDay(day.day)}<span>Report ${t(day.start)}</span></h3>
@@ -369,7 +371,7 @@ function viewBriefings() {
     html: `${sectionTitle('Upcoming flights')}
       <div class="group">${legs.length ? legs.map(x => `
         <a class="row" href="#/brief/${x.duty.id}/${x.index}"><span class="grow"><b>${esc(x.leg.flightNumber)}  ${esc(legRoute(x.leg))}</b>
-        <small class="muted">${longDay(x.duty.day)} · ${t(x.leg.dep)}</small></span><i class="chev">${ICON.chevron}</i></a>`).join('')
+        <small class="muted">${longDay(x.duty.day)} · ${t(x.leg.dep)}${state.archive.some(b => b.flightNumber === x.leg.flightNumber && b.departure === x.leg.dep) ? ' · 💾 saved offline' : ''}</small></span><i class="chev">${ICON.chevron}</i></a>`).join('')
         : '<div class="row muted">No flights in the next 7 days</div>'}</div>
       ${state.archive.length ? `${sectionTitle('Archive')}<div class="group">${state.archive.map(b => `
         <div class="row"><a class="grow" href="#/archive/${b.id}"><b>${esc(b.flightNumber)}  ${esc(b.route)}</b>
@@ -399,7 +401,9 @@ function viewWeather() {
       const wx = await getWeather([...interest, ...favs], force);
       const box = $('#async', root); if (!box) return;
       const by = id => wx.find(s => s.icao === id);
-      box.innerHTML = `${wx.some(s => s.sample) ? '<p class="warn">⚠︎ Live weather unreachable – showing sample data</p>' : ''}
+      const oldest = Math.min(...wx.filter(s => s.stale).map(s => s.savedAt));
+      box.innerHTML = `${wx.some(s => s.stale) ? `<p class="warn">💾 ${ui.online ? 'Couldn’t refresh' : 'Offline'} – showing reports saved ${relative(oldest)}</p>` : ''}
+        ${wx.some(s => s.sample) ? '<p class="warn">⚠︎ Live weather unreachable – showing sample data</p>' : ''}
         ${sectionTitle('Your next 7 days')}${interest.map(by).filter(Boolean).map(stationCard).join('')}
         ${favs.length ? sectionTitle('Favourites') + favs.map(by).filter(Boolean).map(s =>
           `<div class="fav">${stationCard(s)}<button class="fav-del" data-act="del-fav" data-arg="${s.icao}" aria-label="Remove">✕</button></div>`).join('') : ''}
@@ -484,6 +488,16 @@ function viewSettings() {
       ${sectionTitle('Display')}<div class="group">${toggle('utc', s.utc, 'Show times in UTC')}</div>
       ${sectionTitle('Notifications & briefings')}<div class="group">${toggle('notifications', s.notifications, 'Roster change alerts')}
         <a class="row" href="#/notams"><span>NOTAM filters</span><i class="chev">${ICON.chevron}</i></a></div>
+      ${sectionTitle('Offline & sync')}<div class="group">
+        <div class="row"><span>Connection</span>${pill(ui.online ? 'ONLINE' : 'OFFLINE', ui.online ? '#22c55e' : '#f59e0b')}</div>
+        ${row('Last full download', state.lastSync ? relative(state.lastSync) : 'Never')}
+        ${row('Saved roster', `${S.duties().length} days`)}
+        ${row('Saved weather', `${savedStations()} airports`)}
+        ${row('Saved briefings', state.archive.length)}
+        ${row('Waiting to send', state.queue.length ? `${state.queue.length} action${state.queue.length > 1 ? 's' : ''}` : 'Nothing')}
+        ${toggle('autoSync', s.autoSync, 'Download updates automatically')}
+        <button class="row accent-btn" data-act="sync" ${!ui.online || ui.syncing ? 'disabled' : ''}>${ui.syncing ? `<span class="spinner"></span> ${esc(ui.syncing)}` : ui.online ? '⬇︎ Download all updates now' : 'Connect to download updates'}</button></div>
+      <p class="foot">When the connection comes back, RedCrew sends queued actions, then downloads your roster, weather, briefings for the next 3 days and app updates.</p>
       ${sectionTitle('Diagnostics')}<div class="group">
         ${row('Last sync', state.snapshot ? relative(state.snapshot.fetchedAt) : 'Never')}
         ${row('Cached days', S.duties().length)}${row('Saved versions', state.history.length)}
@@ -543,7 +557,7 @@ let cleanup = null, current = null, lastHash = null, depth = 0;
 function shell() {
   document.body.classList.remove('onboarding');
   $('#app').innerHTML = `
-    <header id="nav"><div class="nav-bar"><div class="nav-left"></div><div class="nav-title"></div><div class="nav-actions"></div></div><h1 class="large-title"></h1></header>
+    <header id="nav"><div class="nav-bar"><div class="nav-left"></div><div class="nav-title"></div><div class="nav-actions"></div></div><h1 class="large-title"></h1><div id="netbar"></div></header>
     <main id="view"></main>
     <nav id="tabs">${TABS.map(([k, l]) => `<a href="#/${k}" data-tab="${k}">${ICON[k === 'briefings' ? 'brief' : k]}<span>${l}</span><em class="badge"></em></a>`).join('')}</nav>`;
 }
@@ -579,7 +593,17 @@ function render(fromStore = false) {
   if (typeof c === 'function') cleanup = c;
 }
 
+function updateNet() {
+  const bar = $('#netbar'); if (!bar) return;
+  let html = '';
+  if (ui.syncing) html = `<span class="spinner"></span> ${esc(ui.syncing)}`;
+  else if (!ui.online) html = `✈︎ Offline mode · saved data${state.snapshot ? ` from ${relative(state.snapshot.fetchedAt)}` : ''}${state.queue.length ? ` · ${state.queue.length} waiting to send` : ''}`;
+  bar.innerHTML = html;
+  bar.className = html ? (ui.syncing ? 'show syncing' : 'show') : '';
+}
+
 function updateTabs(tab = current?.tab) {
+  updateNet();
   document.querySelectorAll('#tabs a').forEach(a => {
     a.classList.toggle('active', a.dataset.tab === tab);
     if (a.dataset.tab === 'changes') { const n = S.unseen(); a.querySelector('.badge').textContent = n ? n : ''; }
@@ -601,17 +625,18 @@ const ACTIONS = {
     else location.hash = !current?.back || current.back === 'history' ? '#/roster' : current.back;
   },
   month: d => { month = addMonthsUTC(month, Number(d)); render(); },
-  refresh: () => S.refresh(),
+  refresh: () => (ui.online ? S.syncAll() : toast('✈︎ Offline – will update when connected')),
+  sync: () => S.syncAll(),
   'roster-menu': async () => {
     const i = await sheet({ buttons: [{ label: 'Refresh' }, { label: 'Export month to Calendar (.ics)' }, { label: state.settings.utc ? 'Show local times' : 'Show times in UTC' }, { label: 'Open eCrew portal ↗' }] });
-    if (i === 0) S.refresh();
+    if (i === 0) ACTIONS.refresh();
     if (i === 1) { const n = await S.exportICS(S.dutiesInMonth(month)); toast(`📅 ${n} events exported`); }
     if (i === 2) { state.settings.utc = !state.settings.utc; S.save(); }
     if (i === 3) window.open(S.ECREW_URL, '_blank', 'noopener');
   },
   checkin: async id => {
     const i = await sheet({ title: 'Check in?', message: 'This confirms to Crew Control that you are fit for duty and reporting as rostered.', buttons: [{ label: 'Check in' }] });
-    if (i === 0) { S.checkIn(id); navigator.vibrate?.(30); toast('✔︎ Checked in'); }
+    if (i === 0) { const r = S.checkIn(id); navigator.vibrate?.(30); toast(r === 'queued' ? '⏳ Check-in queued – sends when online' : '✔︎ Checked in'); }
   },
   simulate: async () => {
     const found = await S.simulateChange();
@@ -686,15 +711,34 @@ document.addEventListener('submit', async e => {
     S.save();
     location.hash = '#/roster';
     render();
-    S.bootstrap();
+    S.syncAll({ quiet: true }).then(r => r ?? S.bootstrap());
   }
 });
 
 // ---------- Boot ----------
+/** On launch / return to app: full download if online and due, otherwise just the roster check. */
+function startupSync() {
+  if (!state.settings.onboarded) return;
+  const due = !state.lastSync || Date.now() - state.lastSync > 30 * 60 * 1000;
+  if (navigator.onLine && state.settings.autoSync && due) S.syncAll({ quiet: true });
+  else S.bootstrap();
+}
+
 render();
-if (state.settings.onboarded) S.bootstrap();
-document.addEventListener('visibilitychange', () => { if (!document.hidden && state.settings.onboarded) S.bootstrap(); });
+startupSync();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) startupSync(); });
 setInterval(() => { if (state.settings.onboarded && current?.tab === 'roster') render(true); }, 60_000);
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+// App updates: a new service worker takes over → reload once so the new version is used.
+if ('serviceWorker' in navigator) {
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloading) return;
+    reloading = true;
+    toast('✨ RedCrew updated');
+    setTimeout(() => location.reload(), 900);
+  });
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
 export { dayKey, DAY };
