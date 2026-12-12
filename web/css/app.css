@@ -254,8 +254,9 @@ button.card.action[disabled] { opacity: .6; }
 
 /* Onboarding */
 body.onboarding { background: #2a0508; }
+body.onboarding #app { display: block; }
 .onb {
-  min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; color: #fff;
+  min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; color: #fff;
   padding: calc(env(safe-area-inset-top) + 24px) 24px calc(env(safe-area-inset-bottom) + 24px); background: var(--hero);
 }
 .onb-logo { width: 92px; height: 92px; border-radius: 50%; background: rgba(255, 255, 255, .14); display: grid; place-items: center; }
@@ -264,7 +265,8 @@ body.onboarding { background: #2a0508; }
 .onb p { margin: 0 0 18px; opacity: .85; }
 .onb-form { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 10px; }
 .onb-form input, .onb-form select { background: rgba(255, 255, 255, .92); color: #111; padding: 15px 16px; -webkit-appearance: none; appearance: none; }
-.onb small { opacity: .6; margin-top: 10px; }
+.onb small { opacity: .6; margin-top: 4px; }
+.onb-link { margin-top: 10px; font-size: 14px; font-weight: 600; color: #fff; opacity: .9; text-decoration: underline; text-underline-offset: 3px; }
 
 @media (min-width: 700px) {
   #view:not(.full) > * { max-width: 640px; margin-left: auto; margin-right: auto; }

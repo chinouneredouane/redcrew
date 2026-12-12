@@ -18,13 +18,15 @@ final class AppSettings {
         didSet { d.set(Array(hiddenNotamCategories), forKey: "hiddenNotams") }
     }
 
-    nonisolated static let airlines = ["Emerald Air", "Atlas Connect", "Nordic Wings", "Sahara Skyways", "Coastal Jet"]
+    nonisolated static let airlines = ["Domestic Airlines"]
+    /// Company crew portal (AIMS eCrew). Opened in Safari – the app never handles eCrew passwords.
+    nonisolated static let eCrewURL = URL(string: "https://nwecrew.tassiliairlines.com/eCrew/Login?=%2FeCrew%2FDashboard")!
 
     private init() {
         hasOnboarded = d.bool(forKey: "hasOnboarded")
         staffID = d.string(forKey: "staffID") ?? "48213"
         crewName = d.string(forKey: "crewName") ?? ""
-        airline = d.string(forKey: "airline") ?? Self.airlines[0]
+        airline = d.string(forKey: "airline").flatMap { Self.airlines.contains($0) ? $0 : nil } ?? Self.airlines[0]
         useUTC = d.bool(forKey: "useUTC")
         notificationsEnabled = d.object(forKey: "notifications") as? Bool ?? true
         isPro = d.bool(forKey: "isPro")

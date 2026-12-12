@@ -2,9 +2,13 @@
 import { fetchRoster, diff, startOfDayUTC, hhmm, KINDS, legRoute, dutyRoute, BASE } from './data.js';
 
 const KEY = 'redcrew.v1';
+export const AIRLINES = ['Domestic Airlines'];
+/** Company crew portal (AIMS eCrew). Opened in the browser – RedCrew never handles eCrew passwords. */
+export const ECREW_URL = 'https://nwecrew.tassiliairlines.com/eCrew/Login?=%2FeCrew%2FDashboard';
+
 const defaults = () => ({
   settings: {
-    onboarded: false, staffID: '48213', crewName: '', airline: 'Emerald Air',
+    onboarded: false, staffID: '48213', crewName: '', airline: 'Domestic Airlines',
     utc: false, notifications: true, pro: false, hiddenNotams: [],
   },
   snapshot: null,        // { fetchedAt, duties }
@@ -16,11 +20,13 @@ const defaults = () => ({
   favorites: ['EGLL', 'KJFK'],
 });
 
-export const AIRLINES = ['Emerald Air', 'Atlas Connect', 'Nordic Wings', 'Sahara Skyways', 'Coastal Jet'];
 
 function load() {
-  try { return { ...defaults(), ...JSON.parse(localStorage.getItem(KEY)) }; }
-  catch { return defaults(); }
+  try {
+    const saved = { ...defaults(), ...JSON.parse(localStorage.getItem(KEY)) };
+    if (!AIRLINES.includes(saved.settings.airline)) saved.settings.airline = AIRLINES[0];
+    return saved;
+  } catch { return defaults(); }
 }
 
 export const state = load();

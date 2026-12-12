@@ -43,7 +43,7 @@ struct OnboardingView: View {
                     }
                     TextField("Staff number", text: $staffID)
                         .keyboardType(.numberPad).focused($focused).field()
-                    SecureField("Crew portal password", text: $password)
+                    SecureField("Demo password (not eCrew)", text: $password)
                         .focused($focused).field()
                 }
                 .foregroundStyle(.primary)
@@ -61,6 +61,9 @@ struct OnboardingView: View {
                 }
                 .disabled(!canSignIn || isSigningIn)
                 .opacity(canSignIn ? 1 : 0.6)
+
+                Link("Open the official eCrew portal ↗", destination: AppSettings.eCrewURL)
+                    .font(.footnote.weight(.semibold)).foregroundStyle(.white)
 
                 Text("Training project · uses demo data, any 4+ characters work")
                     .font(.caption2).foregroundStyle(.white.opacity(0.6))

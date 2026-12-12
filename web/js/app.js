@@ -40,6 +40,7 @@ const ICON = {
   speaker: svg('<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>'),
   stop: svg('<rect x="6" y="6" width="12" height="12" rx="2"/>'),
   share: svg('<path d="M12 3v13M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>'),
+  external: svg('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'),
   filter: svg('<path d="M4 6h16M7 12h10M10 18h4"/>'),
 };
 
@@ -476,6 +477,8 @@ function viewSettings() {
     tab: 'settings', title: 'Settings', large: true, live: true,
     html: `<div class="group"><div class="row profile"><span class="avatar big">${esc((s.crewName || 'C')[0])}</span>
         <span class="grow"><b>${esc(s.crewName || 'Crew member')}</b><small class="muted">${esc(s.airline)} · #${esc(s.staffID)}</small></span></div></div>
+      <div class="group"><a class="row" href="${S.ECREW_URL}" target="_blank" rel="noopener">
+        <span class="grow"><b>Open eCrew portal</b><small class="muted">${esc(s.airline)} crew schedule (official)</small></span><i class="chev">${ICON.external}</i></a></div>
       ${!isStandalone() ? `<div class="card install"><b>📲 Install RedCrew</b><p class="small">On iPhone: tap <b>Share</b> → <b>Add to Home Screen</b>. On Android: browser menu → <b>Install app</b>.</p></div>` : ''}
       <div class="group"><a class="row" href="#/paywall"><span>⭐️ ${s.pro ? 'RedCrew Pro – active' : 'Upgrade to Pro'}</span><i class="chev">${ICON.chevron}</i></a></div>
       ${sectionTitle('Display')}<div class="group">${toggle('utc', s.utc, 'Show times in UTC')}</div>
@@ -518,9 +521,10 @@ function renderOnboarding() {
     <form data-submit="signin" class="onb-form">
       <select name="airline">${S.AIRLINES.map(a => `<option>${a}</option>`).join('')}</select>
       <input name="staff" inputmode="numeric" placeholder="Staff number" autocomplete="username" required minlength="4">
-      <input name="password" type="password" placeholder="Crew portal password" autocomplete="current-password" required minlength="4">
+      <input name="password" type="password" placeholder="Demo password (not eCrew)" autocomplete="current-password" required minlength="4">
       <button class="btn white block">Sign in</button>
     </form>
+    <a class="onb-link" href="${S.ECREW_URL}" target="_blank" rel="noopener">Open the official eCrew portal ↗</a>
     <small>Training project · demo data, any 4+ characters work</small></div>`;
 }
 
@@ -599,10 +603,11 @@ const ACTIONS = {
   month: d => { month = addMonthsUTC(month, Number(d)); render(); },
   refresh: () => S.refresh(),
   'roster-menu': async () => {
-    const i = await sheet({ buttons: [{ label: 'Refresh' }, { label: 'Export month to Calendar (.ics)' }, { label: state.settings.utc ? 'Show local times' : 'Show times in UTC' }] });
+    const i = await sheet({ buttons: [{ label: 'Refresh' }, { label: 'Export month to Calendar (.ics)' }, { label: state.settings.utc ? 'Show local times' : 'Show times in UTC' }, { label: 'Open eCrew portal ↗' }] });
     if (i === 0) S.refresh();
     if (i === 1) { const n = await S.exportICS(S.dutiesInMonth(month)); toast(`📅 ${n} events exported`); }
     if (i === 2) { state.settings.utc = !state.settings.utc; S.save(); }
+    if (i === 3) window.open(S.ECREW_URL, '_blank', 'noopener');
   },
   checkin: async id => {
     const i = await sheet({ title: 'Check in?', message: 'This confirms to Crew Control that you are fit for duty and reporting as rostered.', buttons: [{ label: 'Check in' }] });

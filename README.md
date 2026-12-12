@@ -4,6 +4,10 @@ A crew roster app for airline pilots and cabin crew. It's a training project ins
 
 **▶ Live web app:** https://chinouneredouane.github.io/redcrew/ (redirects to /web/)
 
+**Company:** Domestic Airlines · **Official crew portal (AIMS eCrew):** [https://nwecrew.tassiliairlines.com/eCrew/Login](https://nwecrew.tassiliairlines.com/eCrew/Login?=%2FeCrew%2FDashboard)
+
+RedCrew links to eCrew but never asks for or stores your eCrew password.
+
 ## Install on your phone
 
 | iPhone (Safari) | Android (Chrome) |

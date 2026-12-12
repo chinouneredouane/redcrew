@@ -21,6 +21,18 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Link(destination: AppSettings.eCrewURL) {
+                        HStack {
+                            Label("Open eCrew portal", systemImage: "arrow.up.right.square")
+                            Spacer()
+                            Text(settings.airline).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                } footer: {
+                    Text("Your official crew schedule. RedCrew never asks for your eCrew password.")
+                }
+
+                Section {
                     Button { showPaywall = true } label: {
                         HStack {
                             Label(settings.isPro ? "RedCrew Pro – active" : "Upgrade to Pro", systemImage: "star.circle.fill")
