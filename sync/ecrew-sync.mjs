@@ -17,8 +17,14 @@ const page = await browser.newPage({ timezoneId: 'UTC', locale: 'en-GB' });
 page.setDefaultTimeout(45000);
 
 try {
-  const res = await page.goto(`${BASE}/eCrew/Login`, { waitUntil: 'networkidle', timeout: 60000 });
-  console.log(`eCrew login page reachable: HTTP ${res?.status()}`);
+  let formFound = false;
+  for (const path of ['/eCrew/Login?=%2FeCrew%2FDashboard', '/eCrew/Dashboard', '/eCrew/']) {
+    const res = await page.goto(BASE + path, { waitUntil: 'networkidle', timeout: 60000 }).catch(e => ({ status: () => e.message.split('\n')[0] }));
+    formFound = await page.locator('input[type=password]').first().waitFor({ timeout: 15000 }).then(() => true, () => false);
+    console.log(`GET ${path.split('?')[0]} → HTTP ${res?.status()} · login form ${formFound ? 'found' : 'not found'}`);
+    if (formFound) break;
+  }
+  if (!formFound) throw new Error('eCrew login form not reachable from GitHub (server error or blocked).');
   if (!haveSecrets) {
     console.log('Secrets ECREW_USER / ECREW_PASS / RC_PASSPHRASE not set yet – reachability check only.');
     process.exit(0);
