@@ -1,5 +1,5 @@
 // RedCrew – METAR decoding, flight category, live weather with offline fallback.
-import { airport, iata, dayKey, rng } from './data.js';
+import { airport, iata } from './data.js';
 
 export const CATEGORY_COLORS = { VFR: '#22c55e', MVFR: '#3b82f6', IFR: '#ef4444', LIFR: '#d946ef', '—': '#8e8e93' };
 
@@ -80,27 +80,12 @@ const API = 'https://aviationweather.gov/api/data';
 const TTL = 10 * 60 * 1000;
 const WX_KEY = 'redcrew.wx';
 // icao -> { station, at }. Saved to localStorage so real reports survive offline relaunches.
-const cache = new Map((() => { try { return Object.entries(JSON.parse(localStorage.getItem(WX_KEY)) || {}); } catch { return []; } })());
+const cache = new Map((() => { try { return Object.entries(JSON.parse(localStorage.getItem(WX_KEY)) || {}).filter(([, v]) => !v.station?.sample && v.station?.metar); } catch { return []; } })());
 function persist() {
-  const real = [...cache].filter(([, v]) => !v.station.sample);
+  const real = [...cache].filter(([, v]) => !v.station.sample && v.station.metar);
   try { localStorage.setItem(WX_KEY, JSON.stringify(Object.fromEntries(real))); } catch { /* quota */ }
 }
-export const savedStations = () => [...cache.values()].filter(v => !v.station.sample).length;
-
-function sample(icao) {
-  const s = [
-    `${icao} 121230Z 24012KT 9999 FEW030 SCT045 09/04 Q1018 NOSIG`,
-    `${icao} 121230Z 19018G28KT 6000 -RA BKN012 OVC025 11/09 Q1004`,
-    `${icao} 121230Z 00000KT 0400 FG VV002 03/03 Q1027`,
-    `${icao} 121230Z 31008KT CAVOK 14/02 Q1021`,
-  ];
-  const raw = s[[...icao].reduce((a, c) => a + c.charCodeAt(0), 0) % s.length];
-  return {
-    icao, sample: true,
-    metar: { raw, name: airport(icao)?.name, decoded: decodeMETAR(raw) },
-    taf: { raw: `TAF ${icao} 121100Z 1212/1318 23012KT 9999 SCT030 TEMPO 1214/1218 5000 SHRA BKN014 BECMG 1300/1302 30008KT` },
-  };
-}
+export const savedStations = () => [...cache.values()].filter(v => !v.station.sample && v.station.metar).length;
 
 async function getJSON(url) {
   const ctrl = new AbortController();
@@ -115,7 +100,7 @@ async function getJSON(url) {
 
 export async function getWeather(icaos, force = false) {
   const ids = [...new Set(icaos.map(i => i.toUpperCase()))].sort();
-  const stale = ids.filter(id => force || !cache.has(id) || cache.get(id).station.sample || Date.now() - cache.get(id).at > TTL);
+  const stale = ids.filter(id => force || !cache.has(id) || Date.now() - cache.get(id).at > TTL);
   if (stale.length && navigator.onLine) {
     try {
       const q = `ids=${stale.join(',')}&format=json`;
@@ -135,40 +120,18 @@ export async function getWeather(icaos, force = false) {
       persist();
     } catch { /* offline or blocked by CORS – fall through to saved data */ }
   }
-  // Nothing saved for a station → sample data so the UI still works.
-  for (const id of ids) if (!cache.has(id)) cache.set(id, { at: 0, station: sample(id) });
+  // Nothing saved for a station → report it as unavailable (never invent weather).
   return ids.map(id => {
-    const { station, at } = cache.get(id);
-    return { ...station, savedAt: station.sample ? null : at, stale: !station.sample && Date.now() - at > TTL };
+    const hit = cache.get(id);
+    if (!hit) return { icao: id, metar: null, taf: null, unavailable: true };
+    return { ...hit.station, savedAt: hit.at, stale: Date.now() - hit.at > TTL };
   });
 }
 
 // ---------- Briefings ----------
-export const NOTAM_CATEGORIES = {
-  Runway: '🛣', Taxiway: '↱', Navaid: '📡', Lighting: '💡', Obstacle: '⚠︎', Airspace: '◌', Procedure: '☰',
-};
-
-export function mockNOTAMs(icao) {
-  const r = rng(icao + dayKey(Date.now()));
-  const templates = [
-    ['Runway', 'RWY 10/28 CLSD 0100-0500 DUE TO MAINT', true],
-    ['Taxiway', 'TWY B BTN B2 AND B4 CLSD', false],
-    ['Navaid', 'ILS RWY 28 GP U/S', true],
-    ['Lighting', 'RWY 16 APCH LGT U/S', false],
-    ['Obstacle', 'CRANE 2.1NM E OF ARP 320FT AMSL, LGTD', false],
-    ['Airspace', 'TEMPO RESTRICTED AREA ACTIVE SFC-FL095', false],
-    ['Procedure', 'RNP APCH RWY 34 NOT AVBL', false],
-  ];
-  const shuffled = templates.map(t => [r(), t]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
-  const n = 2 + Math.floor(r() * 4);
-  return shuffled.slice(0, n).map(([category, text, critical], i) =>
-    ({ id: `${icao}-A${1000 + i}/26`, icao, category, text, critical }));
-}
-
-export async function makeBriefing(leg, hidden = []) {
+export async function makeBriefing(leg) {
   const wx = await getWeather([leg.from, leg.to]);
   const dep = wx.find(s => s.icao === leg.from), arr = wx.find(s => s.icao === leg.to);
-  const notams = [...mockNOTAMs(leg.from), ...mockNOTAMs(leg.to)].filter(n => !hidden.includes(n.category));
   const sections = [];
   for (const [label, st] of [['Departure', dep], ['Arrival', arr]]) {
     if (!st?.metar) continue;
@@ -178,11 +141,7 @@ export async function makeBriefing(leg, hidden = []) {
     if (st.taf && /TEMPO|PROB/.test(st.taf.raw)) body += ' Forecast includes temporary deteriorations – review the TAF.';
     sections.push({ title: `${label} weather`, icon: '⛅︎', body });
   }
-  const critical = notams.filter(n => n.critical);
-  sections.push({
-    title: 'NOTAMs', icon: '📄',
-    body: critical.length ? critical.map(n => `${iata(n.icao)}: ${n.text}`).join(' ') : `${notams.length} NOTAMs shown, none flagged as critical.`,
-  });
+  if (!sections.length) sections.push({ title: 'Weather', icon: '⛅︎', body: 'No current weather report could be downloaded for these airports.' });
 
   const cats = [dep, arr].map(s => s?.metar?.decoded.category).filter(Boolean);
   const lines = [];
@@ -191,12 +150,13 @@ export async function makeBriefing(leg, hidden = []) {
   else if (cats.length) lines.push('Good weather at both ends.');
   const gust = Math.max(0, ...[dep, arr].map(s => s?.metar?.decoded.gustKt ?? 0));
   if (gust >= 25) lines.push(`Gusts up to ${gust} kt – brief crosswind technique.`);
-  lines.push(critical.length ? `${critical.length} critical NOTAM${critical.length > 1 ? 's' : ''} to review.` : 'No critical NOTAMs.');
+  if (!lines.length) lines.push('Weather not available – check your company briefing.');
+  lines.push('Review NOTAMs in the official briefing package.');
 
   return {
     id: crypto.randomUUID?.() ?? String(Date.now()), createdAt: Date.now(),
     flightNumber: leg.flightNumber, route: `${iata(leg.from)} → ${iata(leg.to)}`, departure: leg.dep,
-    summary: lines.join(' '), sections, notams,
+    summary: lines.join(' '), sections, notams: [],
   };
 }
 

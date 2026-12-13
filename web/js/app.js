@@ -1,9 +1,9 @@
 // RedCrew – UI: hash router + views. No framework, no build step.
 import {
-  KINDS, ROLES, iata, airport, hhmm, duration, dayKey, blockTime, dutyRoute, legRoute,
-  startOfMonthUTC, addMonthsUTC, startOfDayUTC, distanceKm, generate, DAY,
+  KINDS, iata, airport, hhmm, duration, dayKey, blockTime, dutyRoute, legRoute,
+  startOfMonthUTC, addMonthsUTC, distanceKm, DAY,
 } from './data.js';
-import { getWeather, tafLines, CATEGORY_COLORS, makeBriefing, spokenText, NOTAM_CATEGORIES, savedStations } from './weather.js';
+import { getWeather, tafLines, CATEGORY_COLORS, makeBriefing, spokenText, savedStations } from './weather.js';
 import * as S from './store.js';
 import { parseAny, parseFile, BOOKMARKLET } from './importer.js';
 
@@ -54,7 +54,7 @@ const code = (icao, time, end = false) => `
 
 function legCard(leg, href) {
   return `<a class="card leg" ${href ? `href="${href}"` : ''}>
-    <div class="leg-top"><b>${esc(leg.flightNumber)}</b><span class="muted small">${esc(leg.aircraft)} · ${esc(leg.reg)}</span>${href ? `<i class="chev">${ICON.chevron}</i>` : ''}</div>
+    <div class="leg-top"><b>${esc(leg.flightNumber)}</b><span class="muted small">${leg.estimated ? 'times estimated' : `${esc(leg.aircraft)} · ${esc(leg.reg)}`}</span>${href ? `<i class="chev">${ICON.chevron}</i>` : ''}</div>
     <div class="leg-mid">${code(leg.from, t(leg.dep))}
       <div class="leg-line"><i class="plane-ico">${ICON.plane}</i><small>${duration(leg.arr - leg.dep)}</small></div>
       ${code(leg.to, t(leg.arr), true)}</div></a>`;
@@ -68,7 +68,7 @@ function dutyRow(d, link = true) {
     <div class="date"><small>${weekday(d.day)}</small><b>${new Date(d.day).getUTCDate()}</b></div>
     <div class="bar" style="background:${k.color}"></div>
     <div class="info"><div class="title"><span style="color:${k.color}">${k.icon}</span> ${esc(d.kind === 'flight' ? dutyRoute(d) : (d.label || k.title))}</div>${meta}</div>
-    <div class="right">${d.kind === 'flight' ? `<small class="muted">${duration(blockTime(d))}</small>` : ''}${S.isChecked(d.id) ? '<span class="ok">✔︎</span>' : ''}</div>
+    <div class="right">${d.kind === 'flight' ? `<small class="muted">${duration(blockTime(d))}</small>` : ''}</div>
   </${link ? 'a' : 'div'}>`;
 }
 
@@ -78,7 +78,7 @@ function stationCard(st) {
     <div class="st-top"><b>${esc(st.icao)}</b><span class="muted">${esc(airport(st.icao)?.city ?? m?.name ?? '')}</span>${pill(cat, CATEGORY_COLORS[cat])}</div>
     ${m ? `<div class="wx"><span>💨 ${esc(d.windText)}</span><span>👁 ${esc(d.visText)}</span><span>☁︎ ${esc(d.ceilText)}</span>${d.tempC != null ? `<span>🌡 ${d.tempC}°</span>` : ''}</div>
       <code class="raw clamp">${esc(m.raw)}</code>
-      ${st.stale ? `<small class="saved">💾 Saved ${relative(st.savedAt)}</small>` : ''}` : '<span class="muted small">No METAR available</span>'}
+      ${st.stale ? `<small class="saved">💾 Saved ${relative(st.savedAt)}</small>` : ''}` : '<span class="muted small">Weather not available right now</span>'}
   </a>`;
 }
 
@@ -117,40 +117,50 @@ window.addEventListener('toast', e => toast(e.detail));
 // ---------- Views ----------
 let month = startOfMonthUTC(Date.now());
 
+function connectCard() {
+  return `${hero(`<div class="hero-top"><span>✈︎ ${esc(S.AIRLINE.toUpperCase())}</span></div>
+      <h2 class="summary">Connect your eCrew roster</h2>
+      <p class="hero-p">RedCrew shows your real schedule from eCrew — duties, report times, layovers and changes — and keeps it available offline.</p>`)}
+    <a class="btn block" href="#/import">Connect eCrew</a>
+    <p class="foot center">Takes about a minute. Your eCrew password stays in eCrew.</p>`;
+}
+
 function viewRoster() {
+  if (!S.hasRoster()) {
+    return { tab: 'roster', title: 'Roster', large: true, live: true, html: connectCard() };
+  }
   const list = S.dutiesInMonth(month);
   const isCurrent = month === startOfMonthUTC(Date.now());
   const next = isCurrent ? S.nextDuty() : null;
   const block = list.reduce((s, d) => s + blockTime(d), 0);
   const sectors = list.reduce((s, d) => s + d.legs.length, 0);
   const working = list.filter(d => KINDS[d.kind].working).length;
+  const cov = S.coverage();
 
   let nextHtml = '';
   if (next) {
     const f = next.legs[0], l = next.legs[next.legs.length - 1];
     nextHtml = `<a href="#/duty/${next.id}">${hero(`
-      <div class="hero-top"><span>${KINDS[next.kind].icon} NEXT DUTY</span><span>Report ${relative(next.start)}</span></div>
-      ${f ? `<div class="leg-mid">${code(f.from, t(f.dep))}<div class="leg-line"><i class="plane-ico">${ICON.plane}</i><small>${next.legs.length === 1 ? f.flightNumber : next.legs.length + ' sectors'}</small></div>${code(l.to, t(l.arr), true)}</div>`
+      <div class="hero-top"><span>${KINDS[next.kind].icon} NEXT DUTY</span><span>${next.start > Date.now() ? `Starts ${relative(next.start)}` : 'In progress'}</span></div>
+      ${f ? `<div class="leg-mid">${code(f.from, t(f.dep))}<div class="leg-line"><i class="plane-ico">${ICON.plane}</i><small>${esc(next.label || f.flightNumber)}</small></div>${code(l.to, t(l.arr), true)}</div>`
         : `<h2>${esc(next.label || KINDS[next.kind].title)}</h2>`}
-      <div class="hero-bot"><span>${longDay(next.day)}</span><span>Report ${t(next.start)}</span></div>`)}</a>`;
+      <div class="hero-bot"><span>${longDay(next.day)}</span><span>${f ? 'Report' : 'From'} ${t(next.start)}</span></div>`)}</a>`;
   }
 
-  const status = ui.loading ? '<span class="spinner"></span> Updating…'
-    : !ui.online && state.snapshot ? `✈︎ Offline · saved ${relative(state.snapshot.fetchedAt)}${state.queue.length ? ` · ${state.queue.length} queued` : ''}`
-    : ui.error ? `⚠︎ ${esc(ui.error)}`
-    : state.snapshot ? `✓ Updated ${relative(state.snapshot.fetchedAt)} · available offline` : '';
+  const status = !ui.online ? `✈︎ Offline · roster saved on this phone`
+    : `✓ From eCrew · imported ${relative(state.imported.at)}${cov ? ` · until ${fmt(cov.to, { day: 'numeric', month: 'short' })}` : ''}`;
 
   return {
     tab: 'roster', title: monthTitle(month), large: true, live: true,
     actions: `<button class="icon" data-act="month" data-arg="-1" aria-label="Previous month">${ICON.back}</button>
               <button class="icon" data-act="month" data-arg="1" aria-label="Next month">${ICON.chevron}</button>
               <button class="icon" data-act="roster-menu" aria-label="More">${ICON.more}</button>`,
-    html: `${state.source !== 'ecrew' ? `<a class="card import-cta" href="#/import"><span>📥</span><span class="grow"><b>This is a demo roster</b><small>Import your real roster from eCrew</small></span><i class="chev">${ICON.chevron}</i></a>` : ''}
-      ${nextHtml}
-      <div class="card stats">${stat(duration(block), 'Block hrs')}${stat(sectors, 'Sectors')}${stat(working, 'Duty days')}${stat(list.length - working, 'Days off')}</div>
-      <button class="status" data-act="refresh">${status}</button>
-      ${!list.length && !ui.loading ? empty('📅', 'No roster yet', 'Published months appear here.') : ''}
-      <div class="list">${list.map(d => dutyRow(d)).join('')}</div>`,
+    html: `${nextHtml}
+      <div class="card stats">${stat(duration(block), 'Block hrs*')}${stat(sectors, 'Sectors')}${stat(working, 'Duty days')}${stat(list.length - working, 'Days off')}</div>
+      <a class="status" href="#/import">${status} · Update ↻</a>
+      ${!list.length ? empty('📅', 'Nothing for this month', 'Import this period from eCrew to see it here.') : ''}
+      <div class="list">${list.map(d => dutyRow(d)).join('')}</div>
+      ${list.some(d => d.estimatedTimes) ? '<p class="foot">* Block hours and sector times are estimated; report and debrief times are exact from eCrew.</p>' : ''}`,
     mount: (root, first) => {
       if (first && isCurrent) $(`#d-${S.todayKey()}`, root)?.scrollIntoView({ block: 'center' });
     },
@@ -163,20 +173,19 @@ function viewDuty(id) {
   if (!d.pairing) {
     const k = KINDS[d.kind];
     return {
-      tab: 'roster', title: k.title, back: '#/roster',
+      tab: 'roster', title: d.label ? d.label.split(' · ')[0] : k.title, back: '#/roster',
       html: `<div class="group">
         <div class="row"><span style="color:${k.color}">${k.icon} ${esc(d.label || k.title)}</span></div>
         ${row('Date', longDay(d.day))}
         ${k.working ? row('Start', t(d.start)) + row('End', t(d.end)) + row('Duration', duration(d.end - d.start)) : ''}
       </div>
-      ${d.kind === 'standby' || d.kind === 'reserve' ? `<p class="foot">Be ready to report within 90 minutes of a call from Crew Control.</p>` : ''}`,
+      <p class="foot">From eCrew · times shown ${state.settings.utc ? 'in UTC' : 'in your phone’s time zone'}.</p>`,
     };
   }
 
   const days = S.pairing(d.pairing);
   const legs = days.flatMap(x => x.legs);
   const route = [legs[0].from, ...legs.map(l => l.to)].map(iata).join(' · ');
-  const checked = S.isChecked(d.id);
   const upcoming = d.end > Date.now();
 
   return {
@@ -185,20 +194,14 @@ function viewDuty(id) {
         <div class="stats on-hero">${stat(days.length, days.length === 1 ? 'Day' : 'Days')}${stat(legs.length, 'Sectors')}
         ${stat(duration(days.reduce((s, x) => s + blockTime(x), 0)), 'Block')}${stat(duration(days[days.length - 1].end - days[0].start), 'Away')}</div>`)}
       ${upcoming ? `<div class="card checkin">
-        <div><b>${checked ? (S.isQueued(d.id) ? 'Check-in queued' : 'Checked in') : `Report ${t(d.start)}`}</b><p class="muted small">${checked ? (S.isQueued(d.id) ? 'Will be sent automatically when you’re back online.' : 'Have a great flight.') : 'Confirm you are fit for duty and reporting as rostered.'}</p></div>
-        ${checked ? `<span class="big-ok">${S.isQueued(d.id) ? '⏳' : '✔︎'}</span>` : `<button class="btn" data-act="checkin" data-arg="${d.id}">Check in</button>`}
+        <div><b>Report ${t(d.start)}</b><p class="muted small">${esc(d.label ? `Flight ${d.label}` : '')} · check in through eCrew</p></div>
+        <a class="btn" href="${S.ECREW_URL}" target="_blank" rel="noopener">eCrew ↗</a>
       </div>` : ''}
       ${days.map(day => `
         <h3 class="sec ${day.id === d.id ? 'accent' : ''}">Day ${day.pairingDay} · ${longDay(day.day)}<span>Report ${t(day.start)}</span></h3>
         ${day.legs.map((l, i) => legCard(l, `#/leg/${day.id}/${i}`)).join('')}
         ${day.hotel ? `<p class="hotel">🛏 ${esc(day.hotel)}</p>` : ''}`).join('')}
-      ${d.crew.length ? sectionTitle('Crew') : ''}
-      ${d.crew.length ? '' : `<p class="foot">Imported from eCrew${d.estimatedTimes ? ' · report/debrief exact, sector times estimated (see Duty details in eCrew)' : ''} · crew list not included.</p>`}
-      <div class="group">${d.crew.map(c => `
-        <a class="row crew" href="#/crew/${c.id}/${c.role}/${encodeURIComponent(c.name)}">
-          <span class="avatar ${c.role === 'CPT' || c.role === 'FO' ? '' : 'cabin'}">${esc(c.name.split(' ').map(w => w[0]).join(''))}</span>
-          <span class="grow"><b>${esc(c.name)}</b><small class="muted">${ROLES[c.role]} · #${c.id}</small></span>
-          <i class="chev">${ICON.chevron}</i></a>`).join('')}</div>`,
+      <p class="foot">From eCrew · report and debrief times are exact${d.estimatedTimes ? '; sector times are estimated (exact times in eCrew → Duty details)' : ''}.</p>`,
   };
 }
 
@@ -214,11 +217,11 @@ function viewLeg(dutyId, i) {
     tab: 'roster', title: leg.flightNumber, back: `#/duty/${duty.id}`,
     html: `${legCard(leg)}
       <div class="tiles">
-        <a class="tile" href="#/track/${dutyId}/${i}"><span>📡</span>Live track</a>
-        <a class="tile" href="#/brief/${dutyId}/${i}"><span>✨</span>AI briefing</a>
+        <a class="tile" href="#/track/${dutyId}/${i}"><span>🗺</span>Route map</a>
+        <a class="tile" href="#/brief/${dutyId}/${i}"><span>⛅️</span>Weather briefing</a>
       </div>
-      <div class="group">${row('Off-blocks', t(leg.dep))}${row('On-blocks', t(leg.arr))}${row('Block time', duration(leg.arr - leg.dep))}
-        ${row('Distance', `${Math.round(distanceKm(leg.from, leg.to) / 1.852)} nm`)}${row('Aircraft', `${leg.aircraft} · ${leg.reg}`)}</div>
+      <div class="group">${row(leg.estimated ? 'Off-blocks (est.)' : 'Off-blocks', t(leg.dep))}${row(leg.estimated ? 'On-blocks (est.)' : 'On-blocks', t(leg.arr))}${row('Block time' + (leg.estimated ? ' (est.)' : ''), duration(leg.arr - leg.dep))}
+        ${airport(leg.from) && airport(leg.to) ? row('Distance', `${Math.round(distanceKm(leg.from, leg.to) / 1.852)} nm`) : ''}${leg.aircraft !== '—' ? row('Aircraft', `${leg.aircraft} · ${leg.reg}`) : ''}</div>
       ${sectionTitle('Weather')}<div id="async"><div class="loading"><span class="spinner"></span></div></div>`,
     mount: async root => {
       const wx = await getWeather([leg.from, leg.to]);
@@ -227,7 +230,7 @@ function viewLeg(dutyId, i) {
   };
 }
 
-// ----- Live tracking (simulated ADS-B, Leaflet map) -----
+// ----- Route map (position estimated from schedule, Leaflet map) -----
 let leafletPromise;
 function loadLeaflet() {
   if (window.L) return Promise.resolve(window.L);
@@ -269,7 +272,7 @@ function viewTrack(dutyId, i) {
         <div class="stats" id="tstats"></div>
         <div class="progress"><i id="tbar"></i></div>
         <div class="track-ctl"><button class="chip on" id="tlive">Live</button><input type="range" id="tslider" min="0" max="1000" value="0"></div>
-        <small class="muted" id="tnote">Simulated position from schedule</small>
+        <small class="muted" id="tnote">Estimated position from schedule – not live tracking</small>
       </div>`,
     mount: root => {
       let live = true, progress = 0, map, plane, timer;
@@ -290,7 +293,7 @@ function viewTrack(dutyId, i) {
         }
       };
       const fromClock = () => { progress = Math.min(Math.max((Date.now() - leg.dep) / (leg.arr - leg.dep), 0), 1); draw(); };
-      $('#tlive', root).onclick = e => { live = !live; e.target.classList.toggle('on', live); $('#tnote', root).textContent = live ? 'Simulated position from schedule' : 'Scrubbing — drag to preview route'; if (live) fromClock(); };
+      $('#tlive', root).onclick = e => { live = !live; e.target.classList.toggle('on', live); $('#tnote', root).textContent = live ? 'Estimated position from schedule – not live tracking' : 'Drag to preview the route'; if (live) fromClock(); };
       $('#tslider', root).oninput = e => { live = false; $('#tlive', root).classList.remove('on'); progress = e.target.value / 1000; draw(); };
       fromClock();
       timer = setInterval(() => live && fromClock(), 5000);
@@ -331,13 +334,10 @@ function speak(text, btn) {
 }
 
 function briefingDoc(b) {
-  return `${hero(`<div class="hero-top"><span>✨ AI SUMMARY</span></div><h2 class="summary">${esc(b.summary)}</h2>
+  return `${hero(`<div class="hero-top"><span>⛅️ WEATHER SUMMARY</span></div><h2 class="summary">${esc(b.summary)}</h2>
       <div class="hero-bot"><span>${esc(b.flightNumber)} · ${esc(b.route)}</span><span>${longDay(b.departure)}</span></div>`)}
     ${b.sections.map(s => `<div class="card"><h4>${s.icon} ${esc(s.title)}</h4><p>${esc(s.body)}</p></div>`).join('')}
-    <h3 class="sec">NOTAMs<button class="link" data-act="notam-filter">${ICON.filter} Filter</button></h3>
-    ${b.notams.map(n => `<div class="card notam">
-      <div class="notam-top"><span>${NOTAM_CATEGORIES[n.category]} ${esc(n.category)}</span>${n.critical ? pill('CRITICAL', '#ef4444') : ''}<small class="muted">${iata(n.icao)} · ${esc(n.id)}</small></div>
-      <code>${esc(n.text)}</code></div>`).join('') || '<p class="foot">All NOTAM categories are hidden.</p>'}`;
+    <p class="foot">Weather from NOAA Aviation Weather Center. NOTAMs are not included — use the official briefing package.</p>`;
 }
 
 let currentBriefing = null;
@@ -349,9 +349,9 @@ function viewBriefing(dutyId, i) {
   if (!leg) return { title: 'Briefing', back: '#/briefings', html: '' };
   return {
     tab: 'briefings', title: 'Briefing', back: `#/leg/${dutyId}/${i}`, actions: briefActions,
-    html: `<div id="async"><div class="loading"><span class="spinner"></span><p class="muted">Reading METAR, TAF and NOTAMs…</p></div></div>`,
+    html: `<div id="async"><div class="loading"><span class="spinner"></span><p class="muted">Reading METAR and TAF…</p></div></div>`,
     mount: async root => {
-      const b = await makeBriefing(leg, state.settings.hiddenNotams);
+      const b = await makeBriefing(leg);
       currentBriefing = b;
       state.archive = [b, ...state.archive.filter(x => !(x.flightNumber === b.flightNumber && x.departure === b.departure))].slice(0, 30);
       S.save();
@@ -383,15 +383,6 @@ function viewBriefings() {
   };
 }
 
-function viewNotams() {
-  return {
-    tab: 'settings', title: 'NOTAM filters', back: '#/settings', live: true,
-    html: `<div class="group">${Object.entries(NOTAM_CATEGORIES).map(([c, icon]) =>
-      toggle(`notam:${c}`, !state.settings.hiddenNotams.includes(c), `${icon}  ${c}`)).join('')}</div>
-      <p class="foot">Hidden categories are left out of new briefings.</p>`,
-  };
-}
-
 // ----- Weather -----
 function viewWeather() {
   return {
@@ -406,7 +397,7 @@ function viewWeather() {
       const by = id => wx.find(s => s.icao === id);
       const oldest = Math.min(...wx.filter(s => s.stale).map(s => s.savedAt));
       box.innerHTML = `${wx.some(s => s.stale) ? `<p class="warn">💾 ${ui.online ? 'Couldn’t refresh' : 'Offline'} – showing reports saved ${relative(oldest)}</p>` : ''}
-        ${wx.some(s => s.sample) ? '<p class="warn">⚠︎ Live weather unreachable – showing sample data</p>' : ''}
+        ${wx.every(s => s.unavailable) ? '<p class="warn">⚠︎ Weather service not reachable right now.</p>' : ''}
         ${sectionTitle('Your next 7 days')}${interest.map(by).filter(Boolean).map(stationCard).join('')}
         ${favs.length ? sectionTitle('Favourites') + favs.map(by).filter(Boolean).map(s =>
           `<div class="fav">${stationCard(s)}<button class="fav-del" data-act="del-fav" data-arg="${s.icao}" aria-label="Remove">✕</button></div>`).join('') : ''}
@@ -424,7 +415,7 @@ function viewStation(icao) {
       const [st] = await getWeather([icao]);
       const box = $('#async', root); if (!box || !st) return;
       const m = st.metar, d = m?.decoded;
-      box.innerHTML = `${st.sample ? '<p class="warn">⚠︎ Sample data (offline)</p>' : ''}
+      box.innerHTML = `${st.stale ? `<p class="warn">💾 Saved ${relative(st.savedAt)}</p>` : ''}
         ${m ? `${sectionTitle('Decoded')}<div class="group">
           <div class="row"><span>Flight category</span>${pill(d.category, CATEGORY_COLORS[d.category])}</div>
           ${row('Wind', d.windText)}${row('Visibility', d.visText)}${row('Ceiling', d.ceilText)}
@@ -438,18 +429,6 @@ function viewStation(icao) {
   };
 }
 
-// ----- Crew -----
-function viewCrew(id, role, name) {
-  const today = startOfDayUTC(Date.now());
-  const list = generate(id, startOfMonthUTC(today), addMonthsUTC(startOfMonthUTC(today), 2))
-    .filter(d => d.day >= today).slice(0, 14);
-  return {
-    tab: 'roster', title: decodeURIComponent(name), back: 'history',
-    html: `<div class="group">${row('Role', ROLES[role] ?? role)}${row('Staff no.', id)}</div>
-      ${sectionTitle('Next 14 days')}<div class="list">${list.map(d => dutyRow(d, false)).join('')}</div>`,
-  };
-}
-
 // ----- Changes -----
 function viewChanges() {
   const groups = {};
@@ -458,12 +437,9 @@ function viewChanges() {
   return {
     tab: 'changes', title: 'Changes', large: true, live: true,
     actions: state.changes.length ? `<button class="icon" data-act="changes-menu" aria-label="More">${ICON.more}</button>` : '',
-    html: `${state.source === 'ecrew' ? `<a class="card action" href="#/import"><span>📥 Re-import from eCrew</span><i class="chev">${ICON.chevron}</i></a>
-      <p class="foot">Import your schedule again after Crew Control updates it — RedCrew compares it with the saved one and lists every change.</p>`
-      : `<button class="card action" data-act="simulate" ${ui.loading ? 'disabled' : ''}>
-        <span>🪄 Simulate crew control change</span>${ui.loading ? '<span class="spinner"></span>' : ''}</button>
-      <p class="foot">Training helper: alters a future duty, re-fetches the roster and runs change detection + notification.</p>`}
-      ${!state.changes.length ? empty('✅', 'No changes', 'You’ll be notified when your roster changes.') : ''}
+    html: `<a class="card action" href="#/import"><span>↻ Update from eCrew</span><i class="chev">${ICON.chevron}</i></a>
+      <p class="foot">Each time you update, RedCrew compares eCrew with your saved roster and lists every change here.</p>
+      ${!state.changes.length ? empty('✅', 'No changes yet', 'Changes appear here after you update from eCrew.') : ''}
       ${Object.entries(groups).sort((a, b) => b[0] - a[0]).map(([at, items]) => `
         ${sectionTitle(`Detected ${relative(Number(at))}`)}
         <div class="group">${items.sort((a, b) => a.day - b.day).map(c => `
@@ -480,99 +456,78 @@ function viewChanges() {
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 
 function viewSettings() {
-  const s = state.settings;
+  const s = state.settings, p = state.profile;
   const bytes = new Blob([localStorage.getItem('redcrew.v1') ?? '']).size;
+  const cov = S.coverage();
   return {
     tab: 'settings', title: 'Settings', large: true, live: true,
-    html: `<div class="group"><div class="row profile"><span class="avatar big">${esc((s.crewName || 'C')[0])}</span>
-        <span class="grow"><b>${esc(s.crewName || 'Crew member')}</b><small class="muted">${esc(s.airline)} · #${esc(s.staffID)}</small></span></div></div>
-      <div class="group"><a class="row" href="${S.ECREW_URL}" target="_blank" rel="noopener">
-        <span class="grow"><b>Open eCrew portal</b><small class="muted">${esc(s.airline)} crew schedule (official)</small></span><i class="chev">${ICON.external}</i></a></div>
-      ${sectionTitle('Roster source')}<div class="group">
-        ${row('Source', state.source === 'ecrew' ? `eCrew import · ${relative(state.imported.at)}` : 'Demo data')}
-        <a class="row" href="#/import"><span>📥 ${state.source === 'ecrew' ? 'Re-import from eCrew' : 'Import from eCrew'}</span><i class="chev">${ICON.chevron}</i></a>
-        ${state.source === 'ecrew' ? '<button class="row danger" data-act="use-demo">Switch back to demo roster</button>' : ''}</div>
-      ${!isStandalone() ? `<div class="card install"><b>📲 Install RedCrew</b><p class="small">On iPhone: tap <b>Share</b> → <b>Add to Home Screen</b>. On Android: browser menu → <b>Install app</b>.</p></div>` : ''}
-      <div class="group"><a class="row" href="#/paywall"><span>⭐️ ${s.pro ? 'RedCrew Pro – active' : 'Upgrade to Pro'}</span><i class="chev">${ICON.chevron}</i></a></div>
-      ${sectionTitle('Display')}<div class="group">${toggle('utc', s.utc, 'Show times in UTC')}</div>
-      ${sectionTitle('Notifications & briefings')}<div class="group">${toggle('notifications', s.notifications, 'Roster change alerts')}
-        <a class="row" href="#/notams"><span>NOTAM filters</span><i class="chev">${ICON.chevron}</i></a></div>
-      ${sectionTitle('Offline & sync')}<div class="group">
+    html: `<div class="group"><div class="row profile"><span class="avatar big">${esc((p?.name || 'C')[0])}</span>
+        <span class="grow"><b>${esc(p?.name || 'Crew member')}</b><small class="muted">${esc([p?.rank, p?.fleet, p?.base].filter(Boolean).join(' · ') || S.AIRLINE)}</small>
+        ${p?.staff ? `<small class="muted">${esc(S.AIRLINE)} · #${esc(p.staff)}</small>` : ''}</span></div></div>
+      ${sectionTitle('eCrew')}<div class="group">
+        ${row('Roster', S.hasRoster() ? `${S.duties().length} days${cov ? ` · until ${fmt(cov.to, { day: 'numeric', month: 'short' })}` : ''}` : 'Not connected')}
+        ${S.hasRoster() ? row('Last update', relative(state.imported.at)) : ''}
+        <a class="row" href="#/import"><span>↻ ${S.hasRoster() ? 'Update from eCrew' : 'Connect eCrew'}</span><i class="chev">${ICON.chevron}</i></a>
+        <a class="row" href="${S.ECREW_URL}" target="_blank" rel="noopener"><span>Open eCrew</span><i class="chev">${ICON.external}</i></a></div>
+      ${!isStandalone() ? `<div class="card install"><b>📲 Install RedCrew</b><p class="small">iPhone: <b>Share</b> → <b>Add to Home Screen</b>. Android: browser menu → <b>Install app</b>.</p></div>` : ''}
+      ${sectionTitle('Display & alerts')}<div class="group">${toggle('utc', s.utc, 'Show times in UTC')}${toggle('notifications', s.notifications, 'Roster change alerts')}</div>
+      ${sectionTitle('Offline')}<div class="group">
         <div class="row"><span>Connection</span>${pill(ui.online ? 'ONLINE' : 'OFFLINE', ui.online ? '#22c55e' : '#f59e0b')}</div>
-        ${row('Last full download', state.lastSync ? relative(state.lastSync) : 'Never')}
-        ${row('Saved roster', `${S.duties().length} days`)}
-        ${row('Saved weather', `${savedStations()} airports`)}
-        ${row('Saved briefings', state.archive.length)}
-        ${row('Waiting to send', state.queue.length ? `${state.queue.length} action${state.queue.length > 1 ? 's' : ''}` : 'Nothing')}
-        ${toggle('autoSync', s.autoSync, 'Download updates automatically')}
-        <button class="row accent-btn" data-act="sync" ${!ui.online || ui.syncing ? 'disabled' : ''}>${ui.syncing ? `<span class="spinner"></span> ${esc(ui.syncing)}` : ui.online ? '⬇︎ Download all updates now' : 'Connect to download updates'}</button></div>
-      <p class="foot">When the connection comes back, RedCrew sends queued actions, then downloads your roster, weather, briefings for the next 3 days and app updates.</p>
-      ${sectionTitle('Diagnostics')}<div class="group">
-        ${row('Last sync', state.snapshot ? relative(state.snapshot.fetchedAt) : 'Never')}
-        ${row('Cached days', S.duties().length)}${row('Saved versions', state.history.length)}
-        ${row('Offline storage', `${(bytes / 1024).toFixed(0)} KB`)}
-        ${row('Mode', isStandalone() ? 'Installed app' : 'Browser')}
-        <button class="row danger" data-act="reset">Reset local data</button></div>
-      <div class="group"><button class="row danger" data-act="signout">Sign out</button></div>
-      <p class="foot">RedCrew is a training project. Demo data only — not for operational use.</p>`,
-  };
-}
-
-let selectedPlan = 'yearly';
-function viewPaywall() {
-  const plans = { monthly: ['$4.99', 'per month'], quarterly: ['$12.99', 'every 3 months'], yearly: ['$44.99', 'per year · save 25%'] };
-  const feats = [['🔔', 'Instant roster change alerts'], ['✨', 'AI briefings with text-to-speech'], ['⛅️', 'Live METAR & TAF with flight category'],
-    ['📡', 'Live flight tracking'], ['📅', 'Calendar export'], ['👥', 'See your crew’s schedules']];
-  return {
-    tab: 'settings', title: 'RedCrew Pro', back: '#/settings',
-    html: `${hero(`<div class="pay-head"><div class="logo">${ICON.plane}</div><h2>RedCrew Pro</h2><p>Everything you need between report and release.</p></div>`)}
-      <div class="card feats">${feats.map(([i, f]) => `<div>${i} ${f}</div>`).join('')}</div>
-      ${Object.entries(plans).map(([k, [p, d]]) => `
-        <button class="card plan ${selectedPlan === k ? 'sel' : ''}" data-act="plan" data-arg="${k}">
-          <i class="radio"></i><span class="grow"><b>${k[0].toUpperCase() + k.slice(1)}</b><small class="muted">${d}</small></span><b>${p}</b></button>`).join('')}
-      <button class="btn block" data-act="buy">Start 14-day free trial</button>
-      <p class="foot center">Demo only — no purchase is made.</p>`,
+        ${row('Saved weather', `${savedStations()} airports`)}${row('Saved briefings', state.archive.length)}
+        ${toggle('autoSync', s.autoSync, 'Refresh weather automatically')}
+        <button class="row accent-btn" data-act="sync" ${!ui.online || ui.syncing || !S.hasRoster() ? 'disabled' : ''}>${ui.syncing ? `<span class="spinner"></span> ${esc(ui.syncing)}` : '⬇︎ Refresh weather & briefings'}</button>
+        ${row('Storage used', `${(bytes / 1024).toFixed(0)} KB`)}</div>
+      <div class="group"><button class="row danger" data-act="disconnect">Disconnect eCrew & delete data</button></div>
+      <p class="foot">RedCrew is an independent app for ${esc(S.AIRLINE)} crew. Always confirm duties in eCrew.</p>`,
   };
 }
 
 // ----- Import from eCrew -----
 let pendingImport = null; // { result, label }
-let importTz = 1;         // hours ahead of UTC used by the eCrew page (Algeria = +1)
+let importTz = 0;         // eCrew shows UTC by default ("Times in UTC")
 
 function viewImport() {
   const r = pendingImport?.result;
+  const has = S.hasRoster();
   return {
-    tab: 'settings', title: 'Import from eCrew', back: 'history',
-    html: `${hero(`<div class="hero-top"><span>📥 YOUR REAL ROSTER</span></div>
-        <h2 class="summary">Bring your eCrew schedule into RedCrew</h2>
-        <p class="hero-p">Your roster is read on this phone only. RedCrew never sees your eCrew password and nothing is uploaded.</p>`)}
+    tab: 'settings', title: has ? 'Update from eCrew' : 'Connect eCrew', back: 'history',
+    html: `<div id="imp-result">${r ? importPreview() : ''}</div>
+      ${has ? '' : hero(`<div class="hero-top"><span>✈︎ ${esc(S.AIRLINE.toUpperCase())}</span></div>
+        <h2 class="summary">Connect your eCrew roster</h2>
+        <p class="hero-p">RedCrew reads your schedule straight from eCrew's own data. It never asks for your eCrew password and nothing is uploaded.</p>`)}
+
       <div class="card best">
-        <b>⚡️ Fastest: the RedCrew button</b>
-        <p class="small">Add it once, then each time: open <b>eCrew → Crew Schedule → My Schedule</b>, tap the <b>RedCrew</b> bookmark, come back here and tap <b>Paste</b>. You get exact UTC report/debrief times, routes, layover hotels and duty codes (RLH, SBY, EOS, AVLB…).</p>
-        <button class="btn small" data-act="copy-bm">1 · Copy button code</button>
-        <details><summary class="small">2 · How to add it as a bookmark</summary>
-          <p class="small"><b>Computer (Chrome):</b> press Ctrl+Shift+B to show bookmarks → right-click the bar → <b>Add page…</b> → name <b>RedCrew</b>, paste the code as URL.</p>
-          <p class="small"><b>iPhone (Safari):</b> bookmark any page → open Bookmarks → <b>Edit</b> → tap it → name <b>RedCrew</b>, replace the address with the code. On the eCrew page: tap the address bar, type <b>RedCrew</b>, tap the bookmark.</p>
-          <code class="raw bm">${esc(BOOKMARKLET)}</code>
-        </details>
+        <b>1 · Add the RedCrew button (once)</b>
+        <p class="small"><b>On a computer (Chrome / Edge):</b> show the bookmarks bar (Ctrl+Shift+B), then <b>drag this button onto it</b>:</p>
+        <p class="center"><a class="bm-link" href="${esc(BOOKMARKLET)}" data-act="bm-info">⬇︎ RedCrew</a></p>
+        <details><summary class="small">On iPhone / iPad (Safari)</summary>
+          <ol class="small steps-ol">
+            <li><button class="link" data-act="copy-bm">Tap here to copy the button code</button></li>
+            <li>In Safari, tap <b>Share → Add Bookmark</b> on any page, name it <b>RedCrew</b>, Save.</li>
+            <li>Open <b>Bookmarks → Edit</b>, tap <b>RedCrew</b>, delete the address and <b>paste</b> the code. Done.</li>
+          </ol></details>
       </div>
-      <h3 class="sec">Or copy the page by hand</h3>
-      <div class="steps">
-        <div class="card step"><i>1</i><div class="grow"><b>Log in to eCrew</b><small class="muted">Use your own staff number and password on the official site.</small>
-          <a class="btn small" href="${S.ECREW_URL}" target="_blank" rel="noopener">Open eCrew ↗</a></div></div>
-        <div class="card step"><i>2</i><div class="grow"><b>Open your Crew Schedule</b><small class="muted">Then either:<br>• tap and hold the page → <b>Select All</b> → <b>Copy</b>, or<br>• <b>Share → Print → Save to Files</b> (PDF).</small></div></div>
-        <div class="card step"><i>3</i><div class="grow"><b>Bring it here</b>
-          <div class="imp-actions">
-            <button class="btn small" data-act="paste">📋 Paste</button>
-            <label class="btn small ghost">📄 Choose file<input type="file" id="impfile" accept=".pdf,.ics,.html,.htm,.txt,application/pdf,text/calendar,text/plain,text/html" hidden data-change-file="1"></label>
-          </div>
-          <textarea id="imptext" placeholder="…or paste the schedule text here" rows="5"></textarea>
-          <label class="row tz"><span>Times shown in eCrew are</span>
-            <select id="imptz"><option value="1" ${importTz === 1 ? 'selected' : ''}>Algeria (UTC+1)</option><option value="0" ${importTz === 0 ? 'selected' : ''}>UTC</option></select></label>
-          <button class="btn block" data-act="read-import">Read roster</button>
-        </div></div>
+
+      <div class="card best">
+        <b>2 · Get your roster</b>
+        <ol class="small steps-ol">
+          <li><a class="link" href="${S.ECREW_URL}" target="_blank" rel="noopener">Open eCrew ↗</a> and log in as usual.</li>
+          <li>Tap the <b>RedCrew</b> bookmark. (On iPhone: tap the address bar, type <b>RedCrew</b>, choose the bookmark.) It opens My Schedule if needed — tap it again there.</li>
+          <li>When it says “duties copied”, come back here:</li>
+        </ol>
+        <button class="btn block" data-act="paste">📋 Paste from eCrew</button>
+        <p class="small muted center">Next month: press <b>Next Period</b> in eCrew and repeat — RedCrew keeps both.</p>
       </div>
-      <div id="imp-result">${r ? importPreview() : ''}</div>`,
+
+      <details class="card"><summary class="small">Other ways (file, manual paste)</summary>
+        <div class="imp-actions">
+          <label class="btn small ghost">📄 Choose file<input type="file" id="impfile" accept=".txt,.pdf,.ics,.html,.htm,application/pdf,text/calendar,text/plain,text/html" hidden></label>
+        </div>
+        <textarea id="imptext" placeholder="…or paste here" rows="4"></textarea>
+        <label class="row tz"><span>Times in the pasted text are</span>
+          <select id="imptz"><option value="0" ${importTz === 0 ? 'selected' : ''}>UTC</option><option value="1" ${importTz === 1 ? 'selected' : ''}>Algeria (UTC+1)</option></select></label>
+        <button class="btn small" data-act="read-import">Read</button>
+      </details>`,
   };
 }
 
@@ -587,12 +542,12 @@ function importPreview() {
   const first = r.duties[0].day, last = r.duties[r.duties.length - 1].day;
   return `${sectionTitle('Preview')}
     <div class="card stats">${stat(r.duties.length, 'Days')}${stat(flights, 'Flight days')}${stat(r.legs, 'Sectors')}${stat(iata(r.base), 'Base')}</div>
-    <p class="foot">${fmt(first, { day: 'numeric', month: 'short' })} – ${fmt(last, { day: 'numeric', month: 'short', year: 'numeric' })} · from ${esc(label)}${r.exact ? ' · ✓ exact eCrew data' : ''}</p>
+    ${r.profile ? `<p class="foot">👤 ${esc(r.profile.name)} · ${esc(r.profile.rank)} · ${esc(r.profile.fleet)} · ${esc(r.profile.base)}</p>` : ''}
+    <p class="foot">${fmt(first, { day: 'numeric', month: 'short' })} – ${fmt(last, { day: 'numeric', month: 'short', year: 'numeric' })} · from ${esc(label)}${r.exact ? ' · ✓ eCrew data' : ''}</p>
     <div class="list">${r.duties.slice(0, 8).map(d => dutyRow(d, false)).join('')}</div>
     ${r.duties.length > 8 ? `<p class="foot center">+ ${r.duties.length - 8} more days</p>` : ''}
     ${r.unknownLines.length ? `<details class="card"><summary class="small">${r.unknownLines.length} line(s) skipped</summary><code class="raw">${r.unknownLines.map(esc).join('<br>')}</code></details>` : ''}
-    <button class="btn block" data-act="use-import">✓ Use this roster</button>
-    <p class="foot center">Check a few days against eCrew before relying on it.</p>`;
+    <button class="btn block" data-act="use-import">✓ Save roster</button>`;
 }
 
 async function runImport(getResult, label) {
@@ -611,24 +566,18 @@ function renderOnboarding() {
   document.body.classList.add('onboarding');
   $('#app').innerHTML = `<div class="onb">
     <div class="onb-logo">${ICON.plane}</div>
-    <h1>RedCrew</h1><p>Your roster, weather and briefings — in your pocket.</p>
-    <form data-submit="signin" class="onb-form">
-      <select name="airline">${S.AIRLINES.map(a => `<option>${a}</option>`).join('')}</select>
-      <input name="staff" inputmode="numeric" placeholder="Staff number" autocomplete="username" required minlength="4">
-      <input name="password" type="password" placeholder="Demo password (not eCrew)" autocomplete="current-password" required minlength="4">
-      <button class="btn white block">Sign in</button>
-    </form>
-    <a class="onb-link" href="${S.ECREW_URL}" target="_blank" rel="noopener">Open the official eCrew portal ↗</a>
-    <small>Training project · demo data, any 4+ characters work</small></div>`;
+    <h1>RedCrew</h1><p>Your ${esc(S.AIRLINE)} roster from eCrew —<br>offline, with change alerts and airport weather.</p>
+    <button class="btn white block onb-go" data-act="start">Get started</button>
+    <small>Independent crew app · works with AIMS eCrew</small></div>`;
 }
 
 // ---------- Router ----------
 const ROUTES = [
   [/^#\/roster$/, viewRoster], [/^#\/duty\/([\w-]+)$/, viewDuty], [/^#\/leg\/([\w-]+)\/(\d+)$/, viewLeg],
   [/^#\/track\/([\w-]+)\/(\d+)$/, viewTrack], [/^#\/brief\/([\w-]+)\/(\d+)$/, viewBriefing], [/^#\/archive\/(.+)$/, viewArchived],
-  [/^#\/crew\/(\d+)\/(\w+)\/(.+)$/, viewCrew], [/^#\/weather$/, viewWeather], [/^#\/station\/(\w{4})$/, viewStation],
-  [/^#\/briefings$/, viewBriefings], [/^#\/notams$/, viewNotams], [/^#\/changes$/, viewChanges],
-  [/^#\/settings$/, viewSettings], [/^#\/paywall$/, viewPaywall], [/^#\/import$/, viewImport],
+  [/^#\/weather$/, viewWeather], [/^#\/station\/(\w{4})$/, viewStation],
+  [/^#\/briefings$/, viewBriefings], [/^#\/changes$/, viewChanges],
+  [/^#\/settings$/, viewSettings], [/^#\/import$/, viewImport],
 ];
 const TABS = [['roster', 'Roster'], ['weather', 'Weather'], ['briefings', 'Briefings'], ['changes', 'Changes'], ['settings', 'Settings']];
 
@@ -677,7 +626,7 @@ function updateNet() {
   const bar = $('#netbar'); if (!bar) return;
   let html = '';
   if (ui.syncing) html = `<span class="spinner"></span> ${esc(ui.syncing)}`;
-  else if (!ui.online) html = `✈︎ Offline mode · saved data${state.snapshot ? ` from ${relative(state.snapshot.fetchedAt)}` : ''}${state.queue.length ? ` · ${state.queue.length} waiting to send` : ''}`;
+  else if (!ui.online) html = `✈︎ Offline · ${S.hasRoster() ? 'roster saved on this phone' : 'connect to the internet to set up'}`;
   bar.innerHTML = html;
   bar.className = html ? (ui.syncing ? 'show syncing' : 'show') : '';
 }
@@ -705,23 +654,20 @@ const ACTIONS = {
     else location.hash = !current?.back || current.back === 'history' ? '#/roster' : current.back;
   },
   month: d => { month = addMonthsUTC(month, Number(d)); render(); },
-  refresh: () => (ui.online ? S.syncAll() : toast('✈︎ Offline – will update when connected')),
+  refresh: () => { location.hash = '#/import'; },
+  start: async () => { await S.requestNotifications(); state.settings.onboarded = true; S.save(); location.hash = '#/import'; render(); },
+  'bm-info': () => toast('Drag this button to your bookmarks bar'),
+  disconnect: async () => {
+    const i = await sheet({ title: 'Disconnect eCrew?', message: 'Your roster, history and briefings will be deleted from this phone.', buttons: [{ label: 'Disconnect & delete', destructive: true }] });
+    if (i === 0) { S.disconnect(); location.hash = '#/roster'; render(); }
+  },
   sync: () => S.syncAll(),
   'roster-menu': async () => {
-    const i = await sheet({ buttons: [{ label: 'Refresh' }, { label: 'Export month to Calendar (.ics)' }, { label: state.settings.utc ? 'Show local times' : 'Show times in UTC' }, { label: 'Open eCrew portal ↗' }, { label: '📥 Import from eCrew' }] });
-    if (i === 0) ACTIONS.refresh();
+    const i = await sheet({ buttons: [{ label: '↻ Update from eCrew' }, { label: 'Export month to Calendar (.ics)' }, { label: state.settings.utc ? 'Show local times' : 'Show times in UTC' }, { label: 'Open eCrew ↗' }] });
+    if (i === 0) location.hash = '#/import';
     if (i === 1) { const n = await S.exportICS(S.dutiesInMonth(month)); toast(`📅 ${n} events exported`); }
     if (i === 2) { state.settings.utc = !state.settings.utc; S.save(); }
     if (i === 3) window.open(S.ECREW_URL, '_blank', 'noopener');
-    if (i === 4) location.hash = '#/import';
-  },
-  checkin: async id => {
-    const i = await sheet({ title: 'Check in?', message: 'This confirms to Crew Control that you are fit for duty and reporting as rostered.', buttons: [{ label: 'Check in' }] });
-    if (i === 0) { const r = S.checkIn(id); navigator.vibrate?.(30); toast(r === 'queued' ? '⏳ Check-in queued – sends when online' : '✔︎ Checked in'); }
-  },
-  simulate: async () => {
-    const found = await S.simulateChange();
-    if (!found.length) toast('No visible change this time – try again');
   },
   'changes-menu': async () => {
     const i = await sheet({ buttons: [{ label: 'Mark all as read' }, { label: 'Clear history', destructive: true }] });
@@ -735,26 +681,16 @@ const ACTIONS = {
     if (navigator.share) { try { await navigator.share({ title: `Briefing ${currentBriefing.flightNumber}`, text }); } catch { /* cancelled */ } }
     else { await navigator.clipboard?.writeText(text); toast('Copied to clipboard'); }
   },
-  'notam-filter': () => { location.hash = '#/notams'; },
   'del-brief': id => { state.archive = state.archive.filter(b => b.id !== id); S.save(); },
   'del-fav': icao => { state.favorites = state.favorites.filter(f => f !== icao); S.save(); render(); },
   'refresh-wx': () => current?.mount?.($('#view'), false, true),
-  reset: async () => {
-    const i = await sheet({ title: 'Delete cached roster and history?', buttons: [{ label: 'Reset', destructive: true }] });
-    if (i === 0) { S.resetData(); S.refresh({ notifyUser: false }); }
-  },
-  signout: async () => {
-    const i = await sheet({ title: 'Sign out of RedCrew?', buttons: [{ label: 'Sign out', destructive: true }] });
-    if (i === 0) { S.signOut(); location.hash = '#/roster'; render(); }
-  },
-  plan: k => { selectedPlan = k; render(); },
   paste: async () => {
     try {
       const text = await navigator.clipboard.readText();
       if (!text.trim()) return toast('Clipboard is empty – copy the eCrew schedule first');
       $('#imptext').value = text;
-      runImport(() => parseAny(text, { utcOffset: importTz }), text.includes('RCECREW1:') ? 'eCrew (RedCrew button)' : 'pasted text');
-    } catch { toast('Tap and hold the box below → Paste'); $('#imptext')?.focus(); }
+      runImport(() => parseAny(text, { utcOffset: importTz }), text.includes('RCECREW1:') ? 'eCrew' : 'pasted text');
+    } catch { toast('Open “Other ways” below and paste into the box'); }
   },
   'read-import': () => {
     const text = $('#imptext')?.value || '';
@@ -763,21 +699,17 @@ const ACTIONS = {
   },
   'use-import': () => {
     if (!pendingImport?.result.duties.length) return;
-    const found = S.importRoster(pendingImport.result.duties, pendingImport.label);
+    const found = S.importRoster(pendingImport.result.duties, pendingImport.label, pendingImport.result.profile);
     pendingImport = null;
     const d = new Date(state.imported.duties[0].day);
     month = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
-    toast(found.length ? `✓ Roster updated · ${found.length} change(s)` : '✓ Your eCrew roster is now in RedCrew');
-    location.hash = '#/roster';
-  },
-  'use-demo': async () => {
-    const i = await sheet({ title: 'Switch back to the demo roster?', message: 'Your imported roster will be removed from this phone.', buttons: [{ label: 'Use demo roster', destructive: true }] });
-    if (i === 0) { await S.useDemoRoster(); month = startOfMonthUTC(Date.now()); toast('Demo roster restored'); }
+    toast(found.length ? `✓ Roster updated · ${found.length} change(s)` : '✓ Roster saved from eCrew');
+    location.hash = found.length ? '#/changes' : '#/roster';
+    S.syncAll({ quiet: true });
   },
   'copy-bm': async () => {
-    try { await navigator.clipboard.writeText(BOOKMARKLET); toast('Bookmark code copied'); } catch { toast('Select the code and copy it'); }
+    try { await navigator.clipboard.writeText(BOOKMARKLET); toast('✓ Button code copied'); } catch { toast('Copy failed – use a computer to drag the button'); }
   },
-  buy: () => { state.settings.pro = true; S.save(); toast('⭐️ Pro trial started (demo)'); location.hash = '#/settings'; },
 };
 
 document.addEventListener('click', e => {
@@ -798,14 +730,8 @@ document.addEventListener('change', async e => {
   const key = e.target.dataset.change;
   if (!key) return;
   const on = e.target.checked;
-  if (key.startsWith('notam:')) {
-    const c = key.slice(6), h = new Set(state.settings.hiddenNotams);
-    on ? h.delete(c) : h.add(c);
-    state.settings.hiddenNotams = [...h];
-  } else {
-    state.settings[key] = on;
-    if (key === 'notifications' && on) await S.requestNotifications();
-  }
+  state.settings[key] = on;
+  if (key === 'notifications' && on) await S.requestNotifications();
   S.save();
 });
 
@@ -820,16 +746,6 @@ document.addEventListener('submit', async e => {
     if (!state.favorites.includes(icao)) state.favorites.push(icao);
     S.save(); render();
   }
-  if (form.dataset.submit === 'signin') {
-    form.querySelector('button').textContent = 'Signing in…';
-    await S.requestNotifications();
-    S.resetData();
-    Object.assign(state.settings, { onboarded: true, airline: data.airline, staffID: data.staff, crewName: `Crew ${data.staff}` });
-    S.save();
-    location.hash = '#/roster';
-    render();
-    S.syncAll({ quiet: true }).then(r => r ?? S.bootstrap());
-  }
 });
 
 // ---------- Boot ----------
@@ -838,7 +754,6 @@ function startupSync() {
   if (!state.settings.onboarded) return;
   const due = !state.lastSync || Date.now() - state.lastSync > 30 * 60 * 1000;
   if (navigator.onLine && state.settings.autoSync && due) S.syncAll({ quiet: true });
-  else S.bootstrap();
 }
 
 render();

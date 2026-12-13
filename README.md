@@ -1,33 +1,28 @@
 # RedCrew ✈️
 
-A crew roster app for airline pilots and cabin crew. It's a training project inspired by roster apps like Avio Crew. Everything except the weather is demo data.
+**Your Domestic Airlines roster from eCrew: offline, with change alerts and airport weather.**
 
-**▶ Live web app:** https://chinouneredouane.github.io/redcrew/ (redirects to /web/)
+**▶ App:** https://chinouneredouane.github.io/redcrew/ (iPhone: Safari → Share → Add to Home Screen)
 
-**Company:** Domestic Airlines · **Official crew portal (AIMS eCrew):** [https://nwecrew.tassiliairlines.com/eCrew/Login](https://nwecrew.tassiliairlines.com/eCrew/Login?=%2FeCrew%2FDashboard)
+RedCrew is an independent crew app that works with the company's **AIMS eCrew** portal (https://nwecrew.tassiliairlines.com/eCrew/Dashboard). It has no demo data: the roster always comes from your own eCrew account.
 
-RedCrew links to eCrew but never asks for or stores your eCrew password.
+## How it gets your roster
+1. **Add the RedCrew button once.** On a computer, drag it to the bookmarks bar. On iPhone, follow the steps in the app to paste the code into a bookmark.
+2. **Log in to eCrew** as usual and tap the **RedCrew** bookmark. It reads eCrew's own schedule data and copies it.
+3. **In RedCrew, tap Paste from eCrew → Save roster.**
 
-### Use your real roster (Import from eCrew)
+What comes through exactly: duty days, report and debrief times (UTC), flight numbers, routes, layover hotels, duty codes (RLH, SBY, EOS, AVLB…), and your name, rank, aircraft type and base.
+What's estimated: individual sector take-off and landing times, which eCrew only shows under Duty details.
 
-**Fastest: the RedCrew button.** In RedCrew, go to **Import → Copy button code**, then save it as a browser bookmark named "RedCrew". Each time you want to update: open **eCrew → Crew Schedule → My Schedule**, tap the RedCrew bookmark, go back to RedCrew and tap **Paste**. It reads eCrew's own schedule data, so report and debrief times (UTC), routes, layover hotels and duty codes (RLH, SBY, EOS, AVLB…) are exact. Sector times are estimated, because eCrew only shows them under Duty details.
+Your eCrew password is never asked for or stored, and roster data stays on your phone. Nothing is uploaded or committed here.
 
-**Or by hand:**
-1. In RedCrew, go to **Settings → Import from eCrew**, then tap **Open eCrew** and log in on the official site.
-2. Open your **Crew Schedule**. Either tap and hold → **Select All** → **Copy**, or **Share → Print → Save to Files** to get a PDF.
-3. Back in RedCrew, tap **Paste** or **Choose file** (PDF, .html, .txt or .ics), check the preview, then tap **Use this roster**.
-
-The roster is read on your phone only and is never uploaded or committed to this repo. When the schedule changes, import it again and RedCrew lists every change.
-
-Parser: `web/js/importer.js`. It reads English and French layouts, dates such as `13Dec`, `13/12/2026`, `Sam. 13` and `2026-12-13`, flight lines (flight number + 2 airports + 2 times) and duty codes such as OFF, SBY, RES, SIM and AL/CONGE.
-
-## Install on your phone
-
-| iPhone (Safari) | Android (Chrome) |
-|---|---|
-| Open the link above, then tap **Share**, then **Add to Home Screen** | Open the link above, then **⋮**, then **Install app** |
-
-Once installed, it opens full screen like a native app and works offline.
+## Features
+- Monthly roster, next-duty card, trips with layovers, UTC/local toggle
+- Change detection: every update from eCrew is compared with the saved roster
+- Live METAR/TAF from NOAA with VFR/MVFR/IFR/LIFR tags, saved for offline use
+- Weather briefing per flight, read aloud, with an archive
+- Route map with schedule-based position (not live tracking)
+- Calendar export (.ics), offline mode, installable on the home screen
 
 ## What's inside
 

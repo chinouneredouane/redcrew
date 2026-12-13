@@ -1,7 +1,7 @@
 {
   "name": "RedCrew",
   "short_name": "RedCrew",
-  "description": "Roster, weather and briefings for airline crew (training project).",
+  "description": "Your Domestic Airlines roster from eCrew – offline, with change alerts and airport weather.",
   "id": "./",
   "start_url": "./#/roster",
   "scope": "./",

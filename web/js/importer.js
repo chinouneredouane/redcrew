@@ -288,7 +288,7 @@ export const BOOKMARKLET_TEXT = `javascript:(()=>{const g=w=>{let t='';try{const
 // The RedCrew button reads that list and copies it as "RCECREW1:{json}".
 export const ECREW_PREFIX = 'RCECREW1:';
 
-export const BOOKMARKLET = `javascript:(()=>{const find=w=>{try{if(w.dp&&w.dp.events&&w.dp.events.list)return w.dp.events.list;for(let i=0;i<w.frames.length;i++){const r=find(w.frames[i]);if(r)return r}}catch(e){}return null};const L=find(window);if(!L){alert('RedCrew: open Crew Schedule > My Schedule first, then tap this button again.');return}const ev=L.map(e=>({t:e.type,s:e.start,e:e.end,x:e.text,l:(e.location||'').trim(),r:e.report||'',d:e.debrief||'',h:e.IsDeadhead?1:0}));const out='${ECREW_PREFIX}'+JSON.stringify({v:1,at:Date.now(),ev});let done=0;const ok=()=>{if(done)return;done=1;alert('RedCrew: '+ev.length+' duties copied. Open RedCrew > Import > Paste.')};const fb=()=>{if(done)return;done=1;prompt('Copy this (Select All > Copy), then paste it in RedCrew:',out)};if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(out).then(ok,fb);setTimeout(fb,2000)}else{fb()}})()`;
+export const BOOKMARKLET = `javascript:(()=>{const find=w=>{try{if(w.dp&&w.dp.events&&w.dp.events.list)return w.dp.events.list;for(let i=0;i<w.frames.length;i++){const r=find(w.frames[i]);if(r)return r}}catch(e){}return null};const L=find(window);if(!L){if(/eCrew/i.test(location.pathname)){alert('RedCrew: opening My Schedule. When it has loaded, tap RedCrew again.');location.href='/eCrew/CrewSchedule'}else{alert('RedCrew: open eCrew first.')}return}let p='';try{p=top.document.body.innerText.slice(0,400)}catch(e){}const ev=L.map(e=>({t:e.type,s:e.start,e:e.end,x:e.text,l:(e.location||'').trim(),r:e.report||'',d:e.debrief||'',h:e.IsDeadhead?1:0}));const out='${ECREW_PREFIX}'+JSON.stringify({v:2,at:Date.now(),p,ev});let done=0;const ok=()=>{if(done)return;done=1;alert('RedCrew: '+ev.length+' duties copied. Open RedCrew and tap Paste.')};const fb=()=>{if(done)return;done=1;prompt('Copy this (Select All > Copy), then paste it in RedCrew:',out)};if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(out).then(ok,fb);setTimeout(fb,2000)}else{fb()}})()`;
 
 const CODE_KIND = {
   RLH: 'off', OFF: 'off', '/': 'off', DO: 'off', RDO: 'off', REPOS: 'off',
@@ -404,11 +404,19 @@ export function parseAny(text, opts) {
   const i = t.indexOf(ECREW_PREFIX);
   if (i >= 0) {
     const data = JSON.parse(t.slice(i + ECREW_PREFIX.length));
-    return parseECrewEvents(data.ev || []);
+    return { ...parseECrewEvents(data.ev || []), profile: parseProfile(data.p || '') };
   }
   if (t.startsWith('[') && t.includes('"start"')) {
     const list = JSON.parse(t);
     return parseECrewEvents(list.map(e => ({ t: e.type, s: e.start, e: e.end, x: e.text, l: e.location, r: e.report, d: e.debrief, h: e.IsDeadhead })));
   }
   return parseRosterText(text, opts);
+}
+
+/** Reads "CHINOUNE, REDOUANE - 40745 / Captain - ALG - DH8D" from the eCrew header. */
+export function parseProfile(text) {
+  const m = text.match(/([A-Z][A-Z' .-]+),\s*([A-Z][A-Z' .-]+?)\s*-\s*(\d{3,7})\s*\n\s*([A-Za-zÀ-ÿ /]+?)\s*-\s*([A-Z]{3,4})\s*-\s*([A-Z0-9]{2,5})/);
+  if (!m) return null;
+  const cap = w => w.toLowerCase().replace(/(^|[\s'-])\p{L}/gu, c => c.toUpperCase());
+  return { name: `${cap(m[2].trim())} ${cap(m[1].trim())}`, staff: m[3], rank: m[4].trim(), base: m[5], fleet: m[6] };
 }

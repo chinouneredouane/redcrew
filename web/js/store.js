@@ -1,42 +1,43 @@
 // RedCrew – app state persisted in localStorage (works offline).
-import { fetchRoster, diff, startOfDayUTC, hhmm, KINDS, legRoute, dutyRoute, BASE } from './data.js';
+// The roster comes only from the crew member's own eCrew account (AIMS); there is no demo data.
+import { diff, startOfDayUTC, hhmm, KINDS, legRoute, dutyRoute, toICAO } from './data.js';
 import { getWeather, makeBriefing } from './weather.js';
 
 const KEY = 'redcrew.v1';
-export const AIRLINES = ['Domestic Airlines'];
+export const AIRLINE = 'Domestic Airlines';
 /** Company crew portal (AIMS eCrew). Opened in the browser – RedCrew never handles eCrew passwords. */
-export const ECREW_URL = 'https://nwecrew.tassiliairlines.com/eCrew/Login?=%2FeCrew%2FDashboard';
+export const ECREW_URL = 'https://nwecrew.tassiliairlines.com/eCrew/Dashboard';
+export const ECREW_SCHEDULE_URL = 'https://nwecrew.tassiliairlines.com/eCrew/CrewSchedule';
 
 const defaults = () => ({
-  settings: {
-    onboarded: false, staffID: '48213', crewName: '', airline: 'Domestic Airlines',
-    utc: false, notifications: true, pro: false, hiddenNotams: [], autoSync: true,
-  },
-  snapshot: null,        // { fetchedAt, duties }
-  history: [],           // previous snapshots (newest first)
-  changes: [],
-  revision: 0,           // simulated crew-control revisions
-  checked: [],           // checked-in duty ids
+  settings: { onboarded: false, utc: false, notifications: true, autoSync: true },
+  profile: null,         // { name, staff, rank, base, fleet } read from eCrew
+  source: 'none',        // 'none' | 'ecrew'
+  imported: null,        // { at, label, duties } – last eCrew import (stays on this device)
+  snapshot: null,        // { fetchedAt, duties } – what the app shows
+  history: [],           // previous versions of the roster (newest first)
+  changes: [],           // detected differences between imports
   archive: [],           // saved briefings
-  favorites: ['EGLL', 'KJFK'],
-  source: 'demo',        // 'demo' | 'ecrew'
-  imported: null,        // { at, label, duties } – roster imported from eCrew (stays on this device)
-  queue: [],             // actions made offline, sent when back online: { type, id, at }
-  lastSync: null,        // last complete "download everything" run
+  favorites: [],         // extra weather stations (ICAO)
+  lastSync: null,
 });
-
 
 function load() {
   try {
     const stored = JSON.parse(localStorage.getItem(KEY)) || {};
-    const saved = { ...defaults(), ...stored, settings: { ...defaults().settings, ...stored.settings } };
-    if (!AIRLINES.includes(saved.settings.airline)) saved.settings.airline = AIRLINES[0];
-    return saved;
+    const s = { ...defaults(), ...stored, settings: { ...defaults().settings, ...stored.settings } };
+    // Migration: drop any demo data from earlier versions.
+    if (s.source !== 'ecrew' || !s.imported) {
+      Object.assign(s, { source: 'none', imported: null, snapshot: null, history: [], changes: [], archive: [] });
+    }
+    s.favorites = (s.favorites || []).filter(f => /^[A-Z]{4}$/.test(f) && !['EGLL', 'KJFK'].includes(f));
+    delete s.revision; delete s.queue; delete s.checked;
+    return s;
   } catch { return defaults(); }
 }
 
 export const state = load();
-export const ui = { loading: false, error: null, online: navigator.onLine, syncing: null /* step text */ };
+export const ui = { loading: false, error: null, online: navigator.onLine, syncing: null };
 const listeners = new Set();
 export const subscribe = fn => listeners.add(fn);
 
@@ -44,116 +45,68 @@ export function save() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* quota */ }
   listeners.forEach(fn => fn());
 }
-
 export function saveQuiet() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* quota */ }
 }
 
 export const duties = () => state.snapshot?.duties ?? [];
-export const isChecked = id => state.checked.includes(id);
+export const hasRoster = () => state.source === 'ecrew' && duties().length > 0;
 export const unseen = () => state.changes.filter(c => !c.seen).length;
+export const homeBase = () => toICAO(state.profile?.base || 'ALG');
 
-export async function bootstrap() {
-  const stale = !state.snapshot || Date.now() - state.snapshot.fetchedAt > 30 * 60 * 1000;
-  if (stale) await refresh();
+export async function bootstrap() { /* roster is local; nothing to fetch */ }
+
+/** Re-reads the saved eCrew import (used after app updates / migrations). */
+export async function refresh() {
+  if (!state.imported) return [];
+  state.snapshot = { fetchedAt: state.imported.at, duties: structuredClone(state.imported.duties) };
+  save();
+  return [];
 }
 
-export async function refresh({ notifyUser = true } = {}) {
-  if (ui.loading) return [];
-  ui.loading = true; ui.error = null; save();
-  try {
-    let fresh;
-    if (state.source === 'ecrew' && state.imported) {
-      fresh = structuredClone(state.imported.duties); // imported roster: no network needed
-    } else {
-      if (!navigator.onLine) throw new Error('offline');
-      fresh = await fetchRoster(state.settings.staffID, state.revision);
-    }
-    const found = state.snapshot ? diff(state.snapshot.duties, fresh) : [];
-    if (state.snapshot && found.length) state.history = [state.snapshot, ...state.history].slice(0, 6);
-    state.snapshot = { fetchedAt: Date.now(), duties: fresh };
-    state.changes = [...found, ...state.changes].slice(0, 200);
-    if (notifyUser && found.length && state.settings.notifications) notify(found);
-    return found;
-  } catch {
-    ui.error = navigator.onLine ? 'Couldn’t update roster. Showing saved copy.' : 'Offline – showing saved roster.';
-    return [];
-  } finally {
-    ui.loading = false; save();
-  }
-}
-
-/** Replace the roster with one imported from eCrew. Re-imports are diffed to detect changes. */
-export function importRoster(newDuties, label) {
-  const wasEcrew = state.source === 'ecrew' && state.snapshot;
-  // Merge: a new import replaces the days it covers and keeps earlier/later imported days (e.g. next period).
-  let duties = newDuties;
-  if (wasEcrew && newDuties.length) {
+/**
+ * Saves a roster read from eCrew. A new import replaces the days it covers and keeps other
+ * imported days (e.g. the next period). Differences with the saved roster are listed as changes.
+ */
+export function importRoster(newDuties, label, profile) {
+  const had = state.source === 'ecrew' && state.snapshot;
+  let merged = newDuties;
+  if (had && newDuties.length) {
     const lo = newDuties[0].day, hi = newDuties[newDuties.length - 1].day;
-    const kept = state.imported.duties.filter(d => d.day < lo || d.day > hi);
-    duties = [...kept, ...newDuties].sort((a, b) => a.day - b.day);
+    merged = [...state.imported.duties.filter(d => d.day < lo || d.day > hi), ...newDuties].sort((a, b) => a.day - b.day);
   }
-  const found = wasEcrew ? diff(state.snapshot.duties, duties) : [];
-  if (wasEcrew && found.length) state.history = [state.snapshot, ...state.history].slice(0, 6);
-  if (!wasEcrew) { state.history = []; state.changes = []; state.checked = []; state.archive = []; }
+  const found = had ? diff(state.snapshot.duties, merged) : [];
+  if (had && found.length) state.history = [state.snapshot, ...state.history].slice(0, 6);
   state.source = 'ecrew';
-  state.imported = { at: Date.now(), label, duties };
-  state.snapshot = { fetchedAt: Date.now(), duties: structuredClone(duties) };
+  state.imported = { at: Date.now(), label, duties: merged };
+  state.snapshot = { fetchedAt: Date.now(), duties: structuredClone(merged) };
   state.changes = [...found, ...state.changes].slice(0, 200);
+  if (profile) state.profile = { ...state.profile, ...profile };
+  state.settings.onboarded = true;
   if (found.length && state.settings.notifications) notify(found);
   save();
   return found;
 }
 
-export async function useDemoRoster() {
-  Object.assign(state, { source: 'demo', imported: null, snapshot: null, history: [], changes: [], checked: [], archive: [] });
+/** Removes the roster and profile from this device. */
+export function disconnect() {
+  Object.assign(state, defaults());
   save();
-  return refresh({ notifyUser: false });
 }
 
-export async function simulateChange() {
-  state.revision += 1;
-  return refresh();
-}
-
-/** Check-in works offline: it's recorded locally and queued until the connection returns. */
-export function checkIn(id) {
-  if (!state.checked.includes(id)) state.checked.push(id);
-  if (!navigator.onLine) state.queue.push({ type: 'checkin', id, at: Date.now() });
-  save();
-  return navigator.onLine ? 'sent' : 'queued';
-}
-export const isQueued = id => state.queue.some(q => q.type === 'checkin' && q.id === id);
-
-// ---------- Offline → online sync ----------
-async function flushQueue() {
-  if (!state.queue.length) return 0;
-  await new Promise(r => setTimeout(r, 400)); // pretend to send to Crew Control
-  const n = state.queue.length;
-  state.queue = [];
-  return n;
-}
-
-/** Downloads everything the app needs to work offline: roster, weather, briefings, app update. */
+// ---------- Background refresh of weather & briefings ----------
 export async function syncAll({ quiet = false } = {}) {
-  if (!navigator.onLine || ui.syncing) return null;
+  if (!navigator.onLine || ui.syncing || !hasRoster()) return null;
   const step = text => { ui.syncing = text; save(); };
-  const result = { changes: 0, sent: 0, stations: 0, briefings: 0 };
+  const result = { stations: 0, briefings: 0 };
   try {
-    step('Sending queued actions…');
-    result.sent = await flushQueue();
-
-    step(state.source === 'ecrew' ? 'Updating roster…' : 'Downloading roster…');
-    ui.loading = false;
-    result.changes = (await refresh()).length;
-
     step('Downloading weather…');
-    const stations = airportsOfInterest().concat(state.favorites.filter(f => !airportsOfInterest().includes(f)));
+    const stations = [...new Set([...airportsOfInterest(), ...state.favorites])];
     result.stations = (await getWeather(stations, true)).filter(s => !s.sample).length;
 
     step('Preparing briefings…');
     for (const { leg } of upcomingLegs(3)) {
-      const b = await makeBriefing(leg, state.settings.hiddenNotams);
+      const b = await makeBriefing(leg);
       state.archive = [b, ...state.archive.filter(x => !(x.flightNumber === b.flightNumber && x.departure === b.departure))].slice(0, 30);
       result.briefings++;
     }
@@ -162,10 +115,7 @@ export async function syncAll({ quiet = false } = {}) {
     try { await (await navigator.serviceWorker?.getRegistration())?.update(); } catch { /* offline again */ }
 
     state.lastSync = Date.now();
-    if (!quiet) {
-      const parts = [result.sent && `${result.sent} queued sent`, result.changes && `${result.changes} roster changes`, `${result.briefings} briefings`].filter(Boolean);
-      window.dispatchEvent(new CustomEvent('toast', { detail: `✓ Up to date · ${parts.join(' · ')}` }));
-    }
+    if (!quiet) window.dispatchEvent(new CustomEvent('toast', { detail: `✓ Weather & ${result.briefings} briefings updated` }));
     return result;
   } finally {
     ui.syncing = null; save();
@@ -178,20 +128,8 @@ window.addEventListener('online', () => {
 });
 window.addEventListener('offline', () => {
   ui.online = false; save();
-  window.dispatchEvent(new CustomEvent('toast', { detail: '✈︎ Offline mode – using saved data' }));
+  window.dispatchEvent(new CustomEvent('toast', { detail: '✈︎ Offline – your roster is saved on this phone' }));
 });
-
-export function resetData() {
-  Object.assign(state, { snapshot: null, history: [], changes: [], revision: 0, checked: [], archive: [], queue: [], lastSync: null, source: 'demo', imported: null });
-  save();
-}
-
-export function signOut() {
-  resetData();
-  state.settings.onboarded = false;
-  state.settings.crewName = '';
-  save();
-}
 
 // ---------- Queries ----------
 export const dutiesInMonth = monthStart => {
@@ -209,11 +147,16 @@ export function upcomingLegs(days = 7) {
     .filter(x => x.leg.arr > now && x.leg.dep < limit);
 }
 export function airportsOfInterest() {
-  const seen = [BASE];
-  for (const { leg } of upcomingLegs()) for (const a of [leg.from, leg.to]) if (!seen.includes(a)) seen.push(a);
+  const seen = [homeBase()];
+  for (const { leg } of upcomingLegs()) for (const a of [leg.from, leg.to]) if (!seen.includes(a) && /^[A-Z]{4}$/.test(a)) seen.push(a);
   return seen;
 }
 export const todayKey = () => new Date(startOfDayUTC(Date.now())).toISOString().slice(0, 10);
+/** Data range covered by the import, e.g. to show "published until". */
+export function coverage() {
+  const d = duties();
+  return d.length ? { from: d[0].day, to: d[d.length - 1].day } : null;
+}
 
 // ---------- Notifications ----------
 export async function requestNotifications() {
@@ -241,8 +184,9 @@ export async function exportICS(list) {
   const events = [];
   for (const d of list.filter(x => KINDS[x.kind].working)) {
     const items = d.kind === 'flight'
-      ? d.legs.map(l => ({ uid: `${l.flightNumber}-${l.dep}`, title: `✈ ${l.flightNumber} ${legRoute(l)}`, s: l.dep, e: l.arr, desc: `${l.aircraft} ${l.reg} · Pairing ${d.pairing}` }))
-      : [{ uid: `${d.kind}-${d.id}`, title: KINDS[d.kind].title, s: d.start, e: d.end, desc: '' }];
+      ? [{ uid: `duty-${d.id}`, title: `✈ ${d.label || ''} ${dutyRoute(d)}`.trim(), s: d.start, e: d.end,
+        desc: `Report ${hhmm(d.start, true)} · Debrief ${hhmm(d.end, true)}${d.hotel ? ` · Hotel: ${d.hotel}` : ''}` }]
+      : [{ uid: `${d.kind}-${d.id}`, title: d.label || KINDS[d.kind].title, s: d.start, e: d.end, desc: '' }];
     for (const it of items) {
       events.push(['BEGIN:VEVENT', `UID:${it.uid}@redcrew`, `DTSTAMP:${icsDate(Date.now())}`,
         `DTSTART:${icsDate(it.s)}`, `DTEND:${icsDate(it.e)}`, `SUMMARY:${it.title}`, `DESCRIPTION:${it.desc}`, 'END:VEVENT'].join('\r\n'));
@@ -258,4 +202,4 @@ export async function exportICS(list) {
   return events.length;
 }
 
-export { hhmm, dutyRoute };
+export { hhmm, dutyRoute, legRoute };

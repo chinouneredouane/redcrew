@@ -303,3 +303,9 @@ body.onboarding #app { display: block; }
 .card.best { border: 1.5px solid var(--accent); }
 .card.best p { margin: 6px 0 10px; }
 .card.best details { margin-top: 10px; }
+.bm-link { display: inline-block; margin: 6px 0 4px; padding: 10px 22px; border-radius: 12px; background: var(--accent); color: #fff; font-weight: 700; cursor: grab; box-shadow: 0 4px 14px -4px rgba(215, 38, 46, .6); }
+.steps-ol { margin: 8px 0 10px; padding-left: 20px; line-height: 1.55; }
+.steps-ol li { margin-bottom: 4px; }
+.steps-ol .link { font-size: 13px; text-decoration: underline; }
+.onb-go { max-width: 380px; margin-top: 18px; }
+a.status { display: flex; }
