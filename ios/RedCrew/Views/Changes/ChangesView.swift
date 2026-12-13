@@ -12,19 +12,19 @@ struct ChangesView: View {
                     Button {
                         isSimulating = true
                         Task {
-                            await store.simulateCrewControlChange()
+                            await store.refresh()
                             isSimulating = false
                         }
                     } label: {
                         HStack {
-                            Label("Simulate crew control change", systemImage: "wand.and.stars")
+                            Label("Check eCrew now", systemImage: "arrow.clockwise")
                             Spacer()
                             if isSimulating { ProgressView() }
                         }
                     }
                     .disabled(isSimulating)
                 } footer: {
-                    Text("Training helper: alters a future duty, re-fetches the roster and runs change detection + notification.")
+                    Text("RedCrew checks eCrew every time you open the app and lists every change here.")
                 }
 
                 if store.changes.isEmpty {

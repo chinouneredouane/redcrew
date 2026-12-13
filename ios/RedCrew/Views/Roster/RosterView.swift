@@ -197,7 +197,7 @@ struct DutyRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Image(systemName: duty.kind.symbol).foregroundStyle(duty.kind.color)
-                    Text(duty.kind == .flight ? duty.routeText : duty.kind.title)
+                    Text(duty.kind == .flight ? duty.routeText : (duty.label ?? duty.kind.title))
                         .font(.subheadline.weight(.semibold)).lineLimit(1)
                 }
                 if let report = duty.reportTime, let release = duty.releaseTime {
@@ -239,7 +239,7 @@ struct DutyDetailView: View {
     var body: some View {
         List {
             Section {
-                Label(duty.kind.title, systemImage: duty.kind.symbol).foregroundStyle(duty.kind.color)
+                Label(duty.label ?? duty.kind.title, systemImage: duty.kind.symbol).foregroundStyle(duty.kind.color)
                 LabeledContent("Date", value: Fmt.longDay(duty.day))
                 if let r = duty.reportTime, let e = duty.releaseTime {
                     LabeledContent("Start", value: Fmt.time(r, utc: settings.useUTC))

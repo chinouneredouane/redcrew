@@ -69,6 +69,7 @@ struct FlightLeg: Codable, Hashable, Identifiable {
     var aircraftType: String
     var registration: String
     var isDeadhead: Bool = false
+    var estimated: Bool? = nil     // sector times estimated from report/debrief (eCrew schedule view)
 
     var blockTime: TimeInterval { arrival.timeIntervalSince(departure) }
     var routeText: String { "\(AirportDB.iata(from)) → \(AirportDB.iata(to))" }
@@ -94,6 +95,7 @@ struct Duty: Codable, Hashable, Identifiable {
     var layover: String?    // ICAO where the day ends, if not base
     var hotel: String?
     var checkedIn: Bool = false
+    var label: String? = nil       // eCrew duty text, e.g. "SBY · Alerte Maison" or flight number
 
     var reportTime: Date? { kind == .off || kind == .leave ? nil : start }
     var releaseTime: Date? { kind == .off || kind == .leave ? nil : end }

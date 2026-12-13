@@ -1,0 +1,52 @@
+name: Build iPhone app
+
+on:
+  push:
+    branches: [main]
+    paths: ['ios/**', '.github/workflows/ios-build.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Build app (unsigned)
+        working-directory: ios
+        run: |
+          xcodebuild -version
+          xcodebuild -project RedCrew.xcodeproj -target RedCrew -configuration Release -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" SYMROOT="$PWD/build" build > build.log 2>&1 || true
+          grep -E "error:" build.log | sort -u | head -60 || true
+          tail -3 build.log
+          test -d build/Release-iphoneos/RedCrew.app
+      - name: Package .ipa
+        run: |
+          mkdir -p Payload
+          cp -R ios/build/Release-iphoneos/RedCrew.app Payload/
+          zip -qry RedCrew.ipa Payload
+          ls -lh RedCrew.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RedCrew-ipa
+          path: RedCrew.ipa
+      - name: Publish download (GitHub Release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete ios-latest --yes --cleanup-tag || true
+          gh release create ios-latest RedCrew.ipa --title "RedCrew for iPhone" \
+            --notes "Unsigned build. Install with Sideloadly (Windows/Mac) using your Apple ID. Built from ${GITHUB_SHA::7}."

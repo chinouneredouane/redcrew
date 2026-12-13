@@ -32,8 +32,7 @@ struct PairingDetailView: View {
         .navigationTitle(duty.pairingCode ?? "Duty")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: FlightLeg.self) { LegDetailView(leg: $0) }
-        .navigationDestination(for: CrewMember.self) { ColleagueScheduleView(member: $0) }
-        .confirmationDialog("Check in for \(Fmt.longDay(current.day))?", isPresented: $showCheckIn, titleVisibility: .visible) {
+        .confirmationDialog("", isPresented: $showCheckIn) {
             Button("Check in") {
                 store.checkIn(current.id)
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -72,19 +71,12 @@ struct PairingDetailView: View {
             Card {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(current.checkedIn ? "Checked in" : "Report \(Fmt.time(report, utc: settings.useUTC))")
-                            .font(.headline)
-                        Text(current.checkedIn ? "Have a great flight." : "Check-in opens 2 h before report.")
-                            .font(.caption).foregroundStyle(.secondary)
+                        Text("Report \(Fmt.time(report, utc: settings.useUTC))").font(.headline)
+                        Text("Check in through eCrew").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    if current.checkedIn {
-                        Image(systemName: "checkmark.seal.fill").font(.title).foregroundStyle(.green)
-                    } else {
-                        // For training purposes check-in is always enabled.
-                        Button("Check in") { showCheckIn = true }
-                            .buttonStyle(.borderedProminent)
-                    }
+                    Link("eCrew ↗", destination: ECrewClient.dashboardURL)
+                        .buttonStyle(.borderedProminent)
                 }
             }
         }
@@ -186,29 +178,3 @@ private struct CrewSection: View {
     }
 }
 
-/// Shows a colleague's (mock) roster for the current month.
-struct ColleagueScheduleView: View {
-    let member: CrewMember
-    @Environment(RosterStore.self) private var store
-    @State private var duties: [Duty] = []
-
-    var body: some View {
-        List {
-            Section {
-                LabeledContent("Role", value: member.role.title)
-                LabeledContent("Staff no.", value: member.id)
-            }
-            Section("Next 14 days") {
-                ForEach(duties) { duty in DutyRow(duty: duty).listRowInsets(.init(top: 4, leading: 8, bottom: 4, trailing: 8)) }
-            }
-        }
-        .navigationTitle(member.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .overlay { if duties.isEmpty { ProgressView() } }
-        .task {
-            let all = (try? await store.provider.fetchRoster(for: member.id)) ?? []
-            let today = Fmt.utcCal.startOfDay(for: .now)
-            duties = Array(all.filter { $0.day >= today }.prefix(14))
-        }
-    }
-}

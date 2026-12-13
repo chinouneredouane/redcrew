@@ -29,17 +29,7 @@ struct SettingsView: View {
                         }
                     }
                 } footer: {
-                    Text("Your official crew schedule. RedCrew never asks for your eCrew password.")
-                }
-
-                Section {
-                    Button { showPaywall = true } label: {
-                        HStack {
-                            Label(settings.isPro ? "RedCrew Pro – active" : "Upgrade to Pro", systemImage: "star.circle.fill")
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
-                        }
-                    }
+                    Text("Signed in to eCrew on this iPhone. Your password is kept in the iOS Keychain.")
                 }
 
                 Section("Display") {
@@ -72,7 +62,6 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Settings")
-            .sheet(isPresented: $showPaywall) { PaywallView() }
             .confirmationDialog("Delete cached roster and history?", isPresented: $confirmReset, titleVisibility: .visible) {
                 Button("Reset", role: .destructive) {
                     store.resetAll()

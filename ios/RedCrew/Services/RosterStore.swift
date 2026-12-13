@@ -12,8 +12,9 @@ final class RosterStore {
     private(set) var isLoading = false
     private(set) var lastError: String?
 
-    let provider = MockRosterProvider()
     private let cache = DiskCache()
+    private(set) var profile: CrewProfile?
+    var isSignedIn: Bool { Keychain.load() != nil }
 
     var duties: [Duty] { snapshot?.duties ?? [] }
     var unseenChanges: Int { changes.filter { !$0.seen }.count }
@@ -25,9 +26,50 @@ final class RosterStore {
             snapshot = cache.load(RosterSnapshot.self, "roster.json")
             history = cache.load([RosterSnapshot].self, "history.json") ?? []
             changes = cache.load([RosterChange].self, "changes.json") ?? []
+            profile = cache.load(CrewProfile.self, "profile.json")
         }
+        guard isSignedIn else { return }
         let isStale = snapshot.map { Date().timeIntervalSince($0.fetchedAt) > 30 * 60 } ?? true
         if isStale { await refresh() }
+    }
+
+    /// Logs in to eCrew with the crew ID and password, saves them in the Keychain and loads the roster.
+    func signIn(user: String, password: String) async throws {
+        isLoading = true
+        defer { isLoading = false }
+        let result = try await ECrewClient.shared.fetchRoster(user: user, password: password)
+        Keychain.save(user: user, password: password)
+        apply(result, notify: false)
+    }
+
+    /// Use the session from a manual login on the eCrew page (fallback).
+    func importAfterManualLogin() async throws {
+        isLoading = true
+        defer { isLoading = false }
+        apply(try await ECrewClient.shared.fetchRoster(user: nil, password: nil), notify: true)
+    }
+
+    @discardableResult
+    private func apply(_ result: ECrewClient.Result, notify: Bool) -> [RosterChange] {
+        let fresh = ECrewParser.duties(from: result.events)
+        if let p = ECrewParser.profile(from: result.header) {
+            profile = p
+            AppSettings.shared.crewName = p.name
+            AppSettings.shared.staffID = p.staff
+        }
+        let found = snapshot.map { Self.diff(old: $0.duties, new: fresh) } ?? []
+        if let old = snapshot, !found.isEmpty {
+            history.insert(old, at: 0)
+            history = Array(history.prefix(12))
+        }
+        snapshot = RosterSnapshot(fetchedAt: .now, duties: fresh)
+        changes.insert(contentsOf: found, at: 0)
+        lastError = nil
+        persist()
+        if notify && !found.isEmpty && AppSettings.shared.notificationsEnabled {
+            Task { await NotificationManager.notify(changes: found) }
+        }
+        return found
     }
 
     /// Fetches the latest roster, diffs it against the cached one and notifies on changes.
@@ -37,26 +79,11 @@ final class RosterStore {
         isLoading = true
         defer { isLoading = false }
         do {
-            var fresh = try await provider.fetchRoster(for: AppSettings.shared.staffID)
-            // Keep local-only state (check-in) across refreshes.
-            let checked = Set(duties.filter(\.checkedIn).map(\.id))
-            for i in fresh.indices where checked.contains(fresh[i].id) { fresh[i].checkedIn = true }
-
-            let found = snapshot.map { Self.diff(old: $0.duties, new: fresh) } ?? []
-            if let old = snapshot, !found.isEmpty {
-                history.insert(old, at: 0)
-                history = Array(history.prefix(12))
-            }
-            snapshot = RosterSnapshot(fetchedAt: .now, duties: fresh)
-            changes.insert(contentsOf: found, at: 0)
-            lastError = nil
-            persist()
-            if notify && !found.isEmpty && AppSettings.shared.notificationsEnabled {
-                await NotificationManager.notify(changes: found)
-            }
-            return found
+            guard let creds = Keychain.load() else { return [] }
+            let result = try await ECrewClient.shared.fetchRoster(user: creds.user, password: creds.password)
+            return apply(result, notify: notify)
         } catch {
-            lastError = "Couldn’t update roster. Showing saved copy."
+            lastError = (error as? LocalizedError)?.errorDescription ?? "Couldn’t update roster. Showing saved copy."
             return []
         }
     }
@@ -91,11 +118,6 @@ final class RosterStore {
 
     // MARK: Actions
 
-    func simulateCrewControlChange() async {
-        provider.revision += 1
-        await refresh()
-    }
-
     func markAllSeen() {
         for i in changes.indices { changes[i].seen = true }
         persist()
@@ -112,7 +134,9 @@ final class RosterStore {
 
     func resetAll() {
         snapshot = nil; history = []; changes = []
-        provider.revision = 0
+        profile = nil
+        Keychain.delete()
+        Task { await ECrewClient.shared.signOut() }
         cache.clear()
     }
 
@@ -151,6 +175,7 @@ final class RosterStore {
         cache.save(snapshot, "roster.json")
         cache.save(history, "history.json")
         cache.save(changes, "changes.json")
+        cache.save(profile, "profile.json")
     }
 }
 
