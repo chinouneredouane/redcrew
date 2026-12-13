@@ -121,9 +121,8 @@ function connectCard() {
   return `${hero(`<div class="hero-top"><span>✈︎ ${esc(S.AIRLINE.toUpperCase())}</span></div>
       <h2 class="summary">Connect your eCrew roster</h2>
       <p class="hero-p">RedCrew shows your real schedule from eCrew — duties, report times, layovers and changes — and keeps it available offline.</p>`)}
-    <a class="btn block" href="#/autosync">⚡️ Set up automatic sync</a>
-    <a class="btn block ghost" href="#/import">Connect manually (button + paste)</a>
-    <p class="foot center">Automatic sync updates your roster every 3 hours.</p>`;
+    <a class="btn block" href="#/import">Connect eCrew</a>
+    <p class="foot center">Takes about a minute. Your eCrew password stays in eCrew.</p>`;
 }
 
 function viewRoster() {
@@ -468,8 +467,7 @@ function viewSettings() {
       ${sectionTitle('eCrew')}<div class="group">
         ${row('Roster', S.hasRoster() ? `${S.duties().length} days${cov ? ` · until ${fmt(cov.to, { day: 'numeric', month: 'short' })}` : ''}` : 'Not connected')}
         ${S.hasRoster() ? row('Last update', relative(state.imported.at)) : ''}
-        <a class="row" href="#/autosync"><span>⚡️ Automatic sync</span><span class="muted">${state.cloud.passphrase ? (state.cloud.error ? 'Check' : 'On') : 'Off'} <i class="chev">${ICON.chevron}</i></span></a>
-        <a class="row" href="#/import"><span>↻ ${S.hasRoster() ? 'Update manually' : 'Connect manually'}</span><i class="chev">${ICON.chevron}</i></a>
+        <a class="row" href="#/import"><span>↻ ${S.hasRoster() ? 'Update from eCrew' : 'Connect eCrew'}</span><i class="chev">${ICON.chevron}</i></a>
         <a class="row" href="${S.ECREW_URL}" target="_blank" rel="noopener"><span>Open eCrew</span><i class="chev">${ICON.external}</i></a></div>
       ${!isStandalone() ? `<div class="card install"><b>📲 Install RedCrew</b><p class="small">iPhone: <b>Share</b> → <b>Add to Home Screen</b>. Android: browser menu → <b>Install app</b>.</p></div>` : ''}
       ${sectionTitle('Display & alerts')}<div class="group">${toggle('utc', s.utc, 'Show times in UTC')}${toggle('notifications', s.notifications, 'Roster change alerts')}</div>
@@ -490,7 +488,8 @@ function viewAutoSync() {
   const repo = 'https://github.com/chinouneredouane/redcrew';
   return {
     tab: 'settings', title: 'Automatic sync', back: 'history', live: true,
-    html: `${hero(`<div class="hero-top"><span>⚡️ AUTOMATIC</span></div>
+    html: `<div class="card warn-card"><b>⚠︎ Not available right now</b><p class="small">eCrew refuses connections from GitHub’s servers, so the automatic sync can’t log in. Use <a class="link" href="#/import">Update from eCrew</a> instead. This screen stays for the day your company allows external access.</p></div>
+      ${hero(`<div class="hero-top"><span>⚡️ AUTOMATIC</span></div>
         <h2 class="summary">Your roster updates by itself</h2>
         <p class="hero-p">Every 3 hours a GitHub Action logs in to eCrew for you, reads your schedule and publishes it <b>encrypted</b>. Only this phone, with your passphrase, can read it.</p>`)}
       ${on ? `<div class="group">
@@ -533,7 +532,7 @@ function viewImport() {
   return {
     tab: 'settings', title: has ? 'Update from eCrew' : 'Connect eCrew', back: 'history',
     html: `<div id="imp-result">${r ? importPreview() : ''}</div>
-      ${state.cloud.passphrase ? '' : `<a class="card import-cta" href="#/autosync"><span>⚡️</span><span class="grow"><b>Prefer automatic?</b><small>Set up automatic sync – no button, no paste</small></span><i class="chev">${ICON.chevron}</i></a>`}
+
       ${has ? '' : hero(`<div class="hero-top"><span>✈︎ ${esc(S.AIRLINE.toUpperCase())}</span></div>
         <h2 class="summary">Connect your eCrew roster</h2>
         <p class="hero-p">RedCrew reads your schedule straight from eCrew's own data. It never asks for your eCrew password and nothing is uploaded.</p>`)}

@@ -1,5 +1,5 @@
 // RedCrew service worker: offline app shell + cached map tiles.
-const VERSION = 'redcrew-v7';
+const VERSION = 'redcrew-v8';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/app.js', './js/data.js', './js/weather.js', './js/store.js', './js/importer.js',

@@ -6,7 +6,9 @@
 
 RedCrew is an independent crew app that works with the company's **AIMS eCrew** portal (https://nwecrew.tassiliairlines.com/eCrew/Dashboard). It has no demo data: the roster always comes from your own eCrew account.
 
-## Automatic sync (recommended)
+## Automatic sync (currently not possible)
+**Status:** eCrew answers GitHub's servers with HTTP 500, so the workflow can't reach the login page. It is disabled. The code stays for the case where the company allows external access.
+
 A GitHub Action (`.github/workflows/ecrew-sync.yml`) runs every 3 hours. It logs in to your eCrew with a headless browser, reads My Schedule (current and next period), encrypts it with your passphrase (AES-256-GCM, PBKDF2-SHA256, 310k iterations) and commits `web/data/roster.enc`. RedCrew downloads that file and decrypts it **on your phone**.
 
 Setup: repo **Settings → Secrets and variables → Actions** → add `ECREW_USER`, `ECREW_PASS`, `RC_PASSPHRASE`. Then **Actions → eCrew sync → Run workflow**, and enter the same passphrase in RedCrew → Settings → Automatic sync.
