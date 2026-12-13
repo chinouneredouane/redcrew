@@ -1,0 +1,41 @@
+name: eCrew sync
+
+on:
+  schedule:
+    - cron: '17 */3 * * *'   # every 3 hours
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ecrew-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install headless browser
+        working-directory: sync
+        run: npm install --no-audit --no-fund && npx playwright install --with-deps chromium
+      - name: Read roster from eCrew
+        env:
+          ECREW_USER: ${{ secrets.ECREW_USER }}
+          ECREW_PASS: ${{ secrets.ECREW_PASS }}
+          RC_PASSPHRASE: ${{ secrets.RC_PASSPHRASE }}
+        run: node sync/ecrew-sync.mjs
+      - name: Publish encrypted roster
+        run: |
+          if [ -n "$(git status --porcelain web/data)" ]; then
+            git config user.name "redcrew-sync"
+            git config user.email "redcrew-sync@users.noreply.github.com"
+            git add web/data/roster.enc
+            git commit -m "eCrew sync: roster updated (encrypted)"
+            git push
+          fi

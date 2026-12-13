@@ -309,3 +309,6 @@ body.onboarding #app { display: block; }
 .steps-ol .link { font-size: 13px; text-decoration: underline; }
 .onb-go { max-width: 380px; margin-top: 18px; }
 a.status { display: flex; }
+.pass-input { width: 100%; margin: 10px 0 4px; font: inherit; color: var(--text); background: var(--bg); border: 0; border-radius: 12px; padding: 12px 14px; -webkit-user-select: text; user-select: text; }
+.card.best code { font-size: 12.5px; background: var(--bg); padding: 1px 6px; border-radius: 6px; color: var(--accent); }
+.btn.block.ghost { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }

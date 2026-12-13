@@ -1,5 +1,5 @@
 // RedCrew service worker: offline app shell + cached map tiles.
-const VERSION = 'redcrew-v6';
+const VERSION = 'redcrew-v7';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/app.js', './js/data.js', './js/weather.js', './js/store.js', './js/importer.js',
@@ -22,7 +22,7 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
 
   // Live weather: always network (the app falls back to sample data itself).
-  if (url.hostname === 'aviationweather.gov') return;
+  if (url.hostname === 'aviationweather.gov' || url.hostname === 'raw.githubusercontent.com') return;
 
   // App shell: network first so updates arrive, cache when offline.
   if (url.origin === location.origin) {

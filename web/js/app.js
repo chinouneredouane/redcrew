@@ -121,8 +121,9 @@ function connectCard() {
   return `${hero(`<div class="hero-top"><span>✈︎ ${esc(S.AIRLINE.toUpperCase())}</span></div>
       <h2 class="summary">Connect your eCrew roster</h2>
       <p class="hero-p">RedCrew shows your real schedule from eCrew — duties, report times, layovers and changes — and keeps it available offline.</p>`)}
-    <a class="btn block" href="#/import">Connect eCrew</a>
-    <p class="foot center">Takes about a minute. Your eCrew password stays in eCrew.</p>`;
+    <a class="btn block" href="#/autosync">⚡️ Set up automatic sync</a>
+    <a class="btn block ghost" href="#/import">Connect manually (button + paste)</a>
+    <p class="foot center">Automatic sync updates your roster every 3 hours.</p>`;
 }
 
 function viewRoster() {
@@ -148,7 +149,7 @@ function viewRoster() {
   }
 
   const status = !ui.online ? `✈︎ Offline · roster saved on this phone`
-    : `✓ From eCrew · imported ${relative(state.imported.at)}${cov ? ` · until ${fmt(cov.to, { day: 'numeric', month: 'short' })}` : ''}`;
+    : `✓ ${state.cloud.passphrase ? 'Auto-sync' : 'From eCrew'} · updated ${relative(state.imported.at)}${cov ? ` · until ${fmt(cov.to, { day: 'numeric', month: 'short' })}` : ''}`;
 
   return {
     tab: 'roster', title: monthTitle(month), large: true, live: true,
@@ -157,7 +158,7 @@ function viewRoster() {
               <button class="icon" data-act="roster-menu" aria-label="More">${ICON.more}</button>`,
     html: `${nextHtml}
       <div class="card stats">${stat(duration(block), 'Block hrs*')}${stat(sectors, 'Sectors')}${stat(working, 'Duty days')}${stat(list.length - working, 'Days off')}</div>
-      <a class="status" href="#/import">${status} · Update ↻</a>
+      <a class="status" href="${state.cloud.passphrase ? '#/autosync' : '#/import'}">${status}${state.cloud.passphrase && state.cloud.error ? ` · ⚠︎ ${esc(state.cloud.error)}` : ' · ↻'}</a>
       ${!list.length ? empty('📅', 'Nothing for this month', 'Import this period from eCrew to see it here.') : ''}
       <div class="list">${list.map(d => dutyRow(d)).join('')}</div>
       ${list.some(d => d.estimatedTimes) ? '<p class="foot">* Block hours and sector times are estimated; report and debrief times are exact from eCrew.</p>' : ''}`,
@@ -467,7 +468,8 @@ function viewSettings() {
       ${sectionTitle('eCrew')}<div class="group">
         ${row('Roster', S.hasRoster() ? `${S.duties().length} days${cov ? ` · until ${fmt(cov.to, { day: 'numeric', month: 'short' })}` : ''}` : 'Not connected')}
         ${S.hasRoster() ? row('Last update', relative(state.imported.at)) : ''}
-        <a class="row" href="#/import"><span>↻ ${S.hasRoster() ? 'Update from eCrew' : 'Connect eCrew'}</span><i class="chev">${ICON.chevron}</i></a>
+        <a class="row" href="#/autosync"><span>⚡️ Automatic sync</span><span class="muted">${state.cloud.passphrase ? (state.cloud.error ? 'Check' : 'On') : 'Off'} <i class="chev">${ICON.chevron}</i></span></a>
+        <a class="row" href="#/import"><span>↻ ${S.hasRoster() ? 'Update manually' : 'Connect manually'}</span><i class="chev">${ICON.chevron}</i></a>
         <a class="row" href="${S.ECREW_URL}" target="_blank" rel="noopener"><span>Open eCrew</span><i class="chev">${ICON.external}</i></a></div>
       ${!isStandalone() ? `<div class="card install"><b>📲 Install RedCrew</b><p class="small">iPhone: <b>Share</b> → <b>Add to Home Screen</b>. Android: browser menu → <b>Install app</b>.</p></div>` : ''}
       ${sectionTitle('Display & alerts')}<div class="group">${toggle('utc', s.utc, 'Show times in UTC')}${toggle('notifications', s.notifications, 'Roster change alerts')}</div>
@@ -482,6 +484,45 @@ function viewSettings() {
   };
 }
 
+// ----- Automatic sync (GitHub Actions) -----
+function viewAutoSync() {
+  const c = state.cloud, on = !!c.passphrase;
+  const repo = 'https://github.com/chinouneredouane/redcrew';
+  return {
+    tab: 'settings', title: 'Automatic sync', back: 'history', live: true,
+    html: `${hero(`<div class="hero-top"><span>⚡️ AUTOMATIC</span></div>
+        <h2 class="summary">Your roster updates by itself</h2>
+        <p class="hero-p">Every 3 hours a GitHub Action logs in to eCrew for you, reads your schedule and publishes it <b>encrypted</b>. Only this phone, with your passphrase, can read it.</p>`)}
+      ${on ? `<div class="group">
+          <div class="row"><span>Status</span>${pill(c.error ? 'CHECK' : 'ON', c.error ? '#f59e0b' : '#22c55e')}</div>
+          ${c.error ? `<div class="row"><span class="muted small">${esc(c.error)}</span></div>` : ''}
+          ${row('Last roster change', c.updated ? relative(c.updated) : '—')}
+          ${row('Last check', c.checkedAt ? relative(c.checkedAt) : '—')}
+          <button class="row accent-btn" data-act="cloud-sync">↻ Check now</button>
+          <button class="row danger" data-act="cloud-off">Turn off on this phone</button></div>` : ''}
+      <div class="card best">
+        <b>1 · Add 3 secrets in GitHub (once)</b>
+        <p class="small">Open <a class="link" href="${repo}/settings/secrets/actions/new" target="_blank" rel="noopener">GitHub → Secrets → New secret ↗</a> and add each one (Name → Secret → Add secret):</p>
+        <ol class="small steps-ol">
+          <li><code>ECREW_USER</code> — your staff number</li>
+          <li><code>ECREW_PASS</code> — your eCrew password (change it first, since it was shared in a chat)</li>
+          <li><code>RC_PASSPHRASE</code> — a long phrase you invent, e.g. 4 random words</li>
+        </ol>
+        <p class="small muted">GitHub stores secrets encrypted; nobody can read them back — not even you or the repo’s visitors.</p>
+      </div>
+      <div class="card best">
+        <b>2 · Run the first sync</b>
+        <p class="small">Open <a class="link" href="${repo}/actions/workflows/ecrew-sync.yml" target="_blank" rel="noopener">Actions → eCrew sync ↗</a> → <b>Run workflow</b>. It takes about 2 minutes, then repeats every 3 hours.</p>
+      </div>
+      <form class="card best" data-submit="cloud-pass">
+        <b>3 · Enter the same passphrase here</b>
+        <input name="pass" type="password" autocomplete="off" placeholder="RC_PASSPHRASE" class="pass-input" required>
+        <button class="btn block">${on ? 'Update passphrase' : 'Turn on automatic sync'}</button>
+        <p class="small muted">Saved only on this phone. It unlocks the encrypted roster.</p>
+      </form>`,
+  };
+}
+
 // ----- Import from eCrew -----
 let pendingImport = null; // { result, label }
 let importTz = 0;         // eCrew shows UTC by default ("Times in UTC")
@@ -492,6 +533,7 @@ function viewImport() {
   return {
     tab: 'settings', title: has ? 'Update from eCrew' : 'Connect eCrew', back: 'history',
     html: `<div id="imp-result">${r ? importPreview() : ''}</div>
+      ${state.cloud.passphrase ? '' : `<a class="card import-cta" href="#/autosync"><span>⚡️</span><span class="grow"><b>Prefer automatic?</b><small>Set up automatic sync – no button, no paste</small></span><i class="chev">${ICON.chevron}</i></a>`}
       ${has ? '' : hero(`<div class="hero-top"><span>✈︎ ${esc(S.AIRLINE.toUpperCase())}</span></div>
         <h2 class="summary">Connect your eCrew roster</h2>
         <p class="hero-p">RedCrew reads your schedule straight from eCrew's own data. It never asks for your eCrew password and nothing is uploaded.</p>`)}
@@ -577,7 +619,7 @@ const ROUTES = [
   [/^#\/track\/([\w-]+)\/(\d+)$/, viewTrack], [/^#\/brief\/([\w-]+)\/(\d+)$/, viewBriefing], [/^#\/archive\/(.+)$/, viewArchived],
   [/^#\/weather$/, viewWeather], [/^#\/station\/(\w{4})$/, viewStation],
   [/^#\/briefings$/, viewBriefings], [/^#\/changes$/, viewChanges],
-  [/^#\/settings$/, viewSettings], [/^#\/import$/, viewImport],
+  [/^#\/settings$/, viewSettings], [/^#\/import$/, viewImport], [/^#\/autosync$/, viewAutoSync],
 ];
 const TABS = [['roster', 'Roster'], ['weather', 'Weather'], ['briefings', 'Briefings'], ['changes', 'Changes'], ['settings', 'Settings']];
 
@@ -657,6 +699,14 @@ const ACTIONS = {
   refresh: () => { location.hash = '#/import'; },
   start: async () => { await S.requestNotifications(); state.settings.onboarded = true; S.save(); location.hash = '#/import'; render(); },
   'bm-info': () => toast('Drag this button to your bookmarks bar'),
+  'cloud-sync': async () => {
+    toast('Checking eCrew sync…');
+    const r = await S.cloudSync({ force: true });
+    if (r) toast(r.length ? `✓ ${r.length} roster change(s)` : '✓ Roster up to date');
+    else if (state.cloud.error) toast(`⚠︎ ${state.cloud.error}`);
+    render();
+  },
+  'cloud-off': () => { state.cloud = { passphrase: '', updated: 0, checkedAt: 0, error: null }; S.save(); toast('Automatic sync off on this phone'); },
   disconnect: async () => {
     const i = await sheet({ title: 'Disconnect eCrew?', message: 'Your roster, history and briefings will be deleted from this phone.', buttons: [{ label: 'Disconnect & delete', destructive: true }] });
     if (i === 0) { S.disconnect(); location.hash = '#/roster'; render(); }
@@ -740,6 +790,19 @@ document.addEventListener('submit', async e => {
   if (!form) return;
   e.preventDefault();
   const data = Object.fromEntries(new FormData(form));
+  if (form.dataset.submit === 'cloud-pass') {
+    const pass = String(data.pass || '');
+    if (pass.length < 8) return toast('Use at least 8 characters');
+    state.cloud = { passphrase: pass, updated: 0, checkedAt: 0, error: null };
+    state.settings.onboarded = true;
+    S.save();
+    toast('Checking eCrew sync…');
+    const r = await S.cloudSync({ force: true });
+    if (r) { toast('✓ Roster synced from eCrew'); location.hash = '#/roster'; }
+    else toast(state.cloud.error ? `⚠︎ ${state.cloud.error}` : 'Saved');
+    render();
+    return;
+  }
   if (form.dataset.submit === 'add-station') {
     const icao = String(data.q || '').trim().toUpperCase();
     if (!/^[A-Z]{4}$/.test(icao)) return toast('Enter a 4-letter ICAO code');
@@ -752,6 +815,7 @@ document.addEventListener('submit', async e => {
 /** On launch / return to app: full download if online and due, otherwise just the roster check. */
 function startupSync() {
   if (!state.settings.onboarded) return;
+  if (state.cloud.passphrase && Date.now() - state.cloud.checkedAt > 10 * 60 * 1000) S.cloudSync();
   const due = !state.lastSync || Date.now() - state.lastSync > 30 * 60 * 1000;
   if (navigator.onLine && state.settings.autoSync && due) S.syncAll({ quiet: true });
 }

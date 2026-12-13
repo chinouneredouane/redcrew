@@ -2,6 +2,7 @@
 // The roster comes only from the crew member's own eCrew account (AIMS); there is no demo data.
 import { diff, startOfDayUTC, hhmm, KINDS, legRoute, dutyRoute, toICAO } from './data.js';
 import { getWeather, makeBriefing } from './weather.js';
+import { parseAny } from './importer.js';
 
 const KEY = 'redcrew.v1';
 export const AIRLINE = 'Domestic Airlines';
@@ -20,6 +21,7 @@ const defaults = () => ({
   archive: [],           // saved briefings
   favorites: [],         // extra weather stations (ICAO)
   lastSync: null,
+  cloud: { passphrase: '', updated: 0, checkedAt: 0, error: null }, // automatic sync via GitHub Actions
 });
 
 function load() {
@@ -30,6 +32,7 @@ function load() {
     if (s.source !== 'ecrew' || !s.imported) {
       Object.assign(s, { source: 'none', imported: null, snapshot: null, history: [], changes: [], archive: [] });
     }
+    s.cloud = { ...defaults().cloud, ...(stored.cloud || {}) };
     s.favorites = (s.favorites || []).filter(f => /^[A-Z]{4}$/.test(f) && !['EGLL', 'KJFK'].includes(f));
     delete s.revision; delete s.queue; delete s.checked;
     return s;
@@ -94,6 +97,41 @@ export function disconnect() {
   save();
 }
 
+// ---------- Automatic sync (GitHub Actions → encrypted file → this phone) ----------
+export const CLOUD_URL = 'https://raw.githubusercontent.com/chinouneredouane/redcrew/main/web/data/roster.enc';
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+
+export async function decryptRoster(file, passphrase) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(file.salt), iterations: file.iter, hash: 'SHA-256' },
+    base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(file.iv) }, key, b64(file.ct));
+  return new TextDecoder().decode(plain);
+}
+
+/** Downloads the encrypted roster published by the eCrew sync and imports it if it changed. */
+export async function cloudSync({ force = false } = {}) {
+  if (!state.cloud.passphrase || !navigator.onLine) return null;
+  try {
+    const res = await fetch(`${CLOUD_URL}?t=${Date.now()}`, { cache: 'no-store' });
+    state.cloud.checkedAt = Date.now();
+    if (res.status === 404) { state.cloud.error = 'Waiting for the first eCrew sync'; save(); return null; }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const file = await res.json();
+    if (!force && file.updated <= state.cloud.updated && state.source === 'ecrew') { state.cloud.error = null; save(); return []; }
+    let text;
+    try { text = await decryptRoster(file, state.cloud.passphrase); }
+    catch { state.cloud.error = 'Wrong passphrase'; save(); return null; }
+    const r = parseAny(text);
+    if (!r.duties.length) throw new Error('empty roster');
+    state.cloud.updated = file.updated; state.cloud.error = null;
+    return importRoster(r.duties, 'eCrew auto-sync', r.profile);
+  } catch (e) {
+    state.cloud.error = navigator.onLine ? `Sync check failed (${e.message})` : null; save();
+    return null;
+  }
+}
+
 // ---------- Background refresh of weather & briefings ----------
 export async function syncAll({ quiet = false } = {}) {
   if (!navigator.onLine || ui.syncing || !hasRoster()) return null;
@@ -124,7 +162,7 @@ export async function syncAll({ quiet = false } = {}) {
 
 window.addEventListener('online', () => {
   ui.online = true; save();
-  if (state.settings.onboarded && state.settings.autoSync) syncAll();
+  if (state.settings.onboarded) cloudSync().then(() => state.settings.autoSync && syncAll());
 });
 window.addEventListener('offline', () => {
   ui.online = false; save();
