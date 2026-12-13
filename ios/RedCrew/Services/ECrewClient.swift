@@ -19,12 +19,12 @@ final class ECrewClient {
     let webView: WKWebView
 
     enum Failure: LocalizedError {
-        case unreachable, loginFailed, noSchedule
+        case unreachable, loginFailed, noSchedule(String)
         var errorDescription: String? {
             switch self {
             case .unreachable: "eCrew is not reachable. Check your internet connection."
             case .loginFailed: "eCrew login failed. Check your crew ID and password."
-            case .noSchedule: "Logged in, but no schedule was found in eCrew."
+            case .noSchedule(let page): "Logged in, but My Schedule could not be read (\(page))."
             }
         }
     }
@@ -37,8 +37,9 @@ final class ECrewClient {
     private init() {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
-        webView = WKWebView(frame: UIScreen.main.bounds, configuration: config)
-        webView.customUserAgent = nil
+        // Same as Safari's "Request Desktop Website": eCrew's desktop page holds the schedule data.
+        config.defaultWebpagePreferences.preferredContentMode = .desktop
+        webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 1280, height: 900), configuration: config)
     }
 
     /// Logs in (if needed) and returns the schedule for the current and next period.
@@ -60,17 +61,29 @@ final class ECrewClient {
         try? await Task.sleep(for: .seconds(2))
         let header = (try? await webView.callAsyncJavaScript("return document.body.innerText.slice(0, 400)", contentWorld: .page) as? String) ?? ""
 
+        // 1) Open My Schedule directly.
         load(Self.scheduleURL)
-        guard await waitFor("!!(window.dp && dp.events && dp.events.list && dp.events.list.length)", timeout: 40) else {
+        var found = await waitFor("!!__w(window)", timeout: 30)
+        // 2) Fallback: open it through the menu, like a person would.
+        if !found {
             if await bool("!!document.querySelector('input[type=password]')") { throw Failure.loginFailed }
-            throw Failure.noSchedule
+            load(Self.dashboardURL)
+            _ = await waitFor("document.readyState === 'complete' && document.body.innerText.indexOf('Crew Schedule') >= 0", timeout: 30)
+            for _ in 0..<3 where !found {
+                _ = try? await webView.callAsyncJavaScript(Self.openMyScheduleJS, contentWorld: .page)
+                found = await waitFor("!!__w(window)", timeout: 15)
+            }
+        }
+        guard found else {
+            let page = (try? await webView.callAsyncJavaScript("return location.pathname + ' · ' + document.title + ' · frames ' + window.frames.length", contentWorld: .page) as? String) ?? "unknown page"
+            throw Failure.noSchedule(page)
         }
         var events = try await readEvents()
 
         // Next period, if published.
-        let lastStart = (try? await webView.callAsyncJavaScript("return dp.events.list[dp.events.list.length-1].start", contentWorld: .page) as? String) ?? ""
-        let clicked = (try? await webView.callAsyncJavaScript(Self.nextPeriodJS, contentWorld: .page) as? Bool) ?? false
-        if clicked, await waitFor("dp.events.list.length && dp.events.list[dp.events.list.length-1].start !== \(Self.jsString(lastStart))", timeout: 15) {
+        let lastStart = (try? await webView.callAsyncJavaScript(Self.finder + "const l = __w(window).dp.events.list; return String(l[l.length-1].start || '')", contentWorld: .page) as? String) ?? ""
+        let clicked = (try? await webView.callAsyncJavaScript(Self.finder + Self.nextPeriodJS, contentWorld: .page) as? Bool) ?? false
+        if clicked, await waitFor("(function(){ const l = __w(window).dp.events.list; return l.length && l[l.length-1].start !== \(Self.jsString(lastStart)); })()", timeout: 15) {
             try? await Task.sleep(for: .seconds(1))
             let next = (try? await readEvents()) ?? []
             let seen = Set(events.map(\.key))
@@ -90,13 +103,13 @@ final class ECrewClient {
     private func load(_ url: URL) { webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)) }
 
     private func readEvents() async throws -> [ECrewEvent] {
-        guard let json = try await webView.callAsyncJavaScript(Self.extractJS, contentWorld: .page) as? String,
-              let data = json.data(using: .utf8) else { throw Failure.noSchedule }
+        guard let json = try await webView.callAsyncJavaScript(Self.finder + Self.extractJS, contentWorld: .page) as? String,
+              let data = json.data(using: .utf8) else { throw Failure.noSchedule("data") }
         return try JSONDecoder().decode([ECrewEvent].self, from: data)
     }
 
     private func bool(_ expr: String) async -> Bool {
-        ((try? await webView.callAsyncJavaScript("return !!(\(expr))", contentWorld: .page)) as? Bool) ?? false
+        ((try? await webView.callAsyncJavaScript(Self.finder + "return !!(\(expr))", contentWorld: .page)) as? Bool) ?? false
     }
 
     private func waitFor(_ expr: String, timeout: TimeInterval) async -> Bool {
@@ -157,15 +170,33 @@ final class ECrewClient {
     return 'enter';
     """
 
+    /// Finds the window (page or embedded frame) that holds eCrew's scheduler data.
+    private static let finder = """
+    const __w = w => { try { if (w.dp && w.dp.events && w.dp.events.list && w.dp.events.list.length) return w;
+      for (let i = 0; i < w.frames.length; i++) { const r = __w(w.frames[i]); if (r) return r; } } catch (e) {} return null; };
+
+    """
+
+    private static let openMyScheduleJS = """
+    const items = [...document.querySelectorAll('[role=treeitem], .webix_tree_item, a, span, div')];
+    const byText = t => items.find(e => (e.innerText || '').trim() === t);
+    const my = byText('My Schedule');
+    if (my && (my.offsetWidth || my.offsetHeight)) { my.click(); return 'my'; }
+    const cs = byText('Crew Schedule');
+    if (cs) { cs.click(); setTimeout(() => { const m = [...document.querySelectorAll('[role=treeitem], .webix_tree_item, a, span, div')].find(e => (e.innerText || '').trim() === 'My Schedule'); if (m) m.click(); }, 800); return 'crew'; }
+    return 'none';
+    """
+
     private static let extractJS = """
-    return JSON.stringify(window.dp.events.list.map(e => ({
+    return JSON.stringify(__w(window).dp.events.list.map(e => ({
       t: e.type || '', s: e.start || '', e: e.end || '', x: e.text || '',
       l: (e.location || '').trim(), r: e.report || '', d: e.debrief || '', h: e.IsDeadhead ? 1 : 0
     })));
     """
 
     private static let nextPeriodJS = """
-    const el = [...document.querySelectorAll('button, .webix_button, [role=button], a, div, span')]
+    const doc = __w(window).document;
+    const el = [...doc.querySelectorAll('button, .webix_button, [role=button], a, div, span')]
       .find(b => (b.innerText || '').trim() === 'Next Period');
     if (!el) return false;
     el.click();
